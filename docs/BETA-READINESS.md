@@ -78,6 +78,17 @@ and [required-reason APIs](https://developer.apple.com/documentation/bundleresou
 
 ## Verification and unresolved reports
 
+CI now starts independent device/package, full iPad and slim iPad jobs alongside
+the backend. The full iPad job runs the previously failing authentication
+regression first, reports its result immediately, and then runs the unchanged
+complete simulator suite. The slim job no longer waits behind that long suite.
+The existing required `frontend` check is an aggregate and fails unless all
+three frontend jobs succeed; no simulator or audio checks are optional.
+SDK module caches include the actual toolchain fingerprint, while the Swift
+package cache also includes package, core source and core test hashes. Tests
+still execute on every run. The IPA remains available independently of later
+test results.
+
 Local verification on 2026-12-01: the 26 applicable stdlib content suites plus
 installed-pack (5 tests, including Windows checkout attributes) and slim-delivery (4 tests) checks passed. The practice
 bank suite initially exceeded the batch runner's 60-second cap, then passed all
