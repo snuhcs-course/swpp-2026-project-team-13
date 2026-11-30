@@ -304,21 +304,29 @@ final class AuthenticationAppProtocol: URLProtocol {
     func testFailedRecommendationReturnsHomeWithTheServerMessage() async throws {
         let fixture = try AuthenticationFixture(); defer { fixture.cleanup() }
         let model = fixture.model(); await model.connect()
-        var recommendationRequested = false
+        XCTAssertTrue(model.connected, model.error ?? "The fixture must connect before opening Exam")
+        var requestedRoutes: [String] = []
         fixture.held = { request in
-            if request.request.url!.path.hasSuffix("me/ai-consent/") {
+            // URL.path may strip its trailing slash. Match normalized routes,
+            // not a slash suffix that Foundation does not promise to preserve.
+            let route = request.request.url!.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            requestedRoutes.append(route)
+            if route == "api/v1/me/ai-consent" {
                 let accepted=AIConsentState(version:AIConsentState.currentVersion,accepted:true,acceptedAt:Date())
                 request.respond(200,data:try! ContractJSON.encoder().encode(accepted)); return true
             }
-            if request.request.url!.path.hasSuffix("exam/level-test/") {
+            if route == "api/v1/exam/level-test" {
                 request.respond(200,data:try! ContractJSON.encoder().encode(LevelTestState.notApplicable)); return true
             }
-            guard request.request.url!.path.hasSuffix("exam/recommendations/") else { return false }
-            recommendationRequested = true
+            guard route == "api/v1/exam/recommendations" else {
+                XCTFail("Unexpected Exam-entry request: \(request.request.httpMethod ?? "GET") \(route)")
+                request.respond(500, data: fixture.failure("UNEXPECTED_TEST_ROUTE")); return true
+            }
             request.respond(404, data: fixture.failure("RECOMMENDATION_UNAVAILABLE")); return true
         }
         await model.startRecommendedExam()
-        XCTAssertTrue(recommendationRequested,"This regression must reach recommendation after an existing consent receipt")
+        XCTAssertEqual(requestedRoutes, ["api/v1/me/ai-consent", "api/v1/exam/level-test", "api/v1/exam/recommendations"],
+                       "The failure must come from recommendation after consent and level-test checks")
         XCTAssertEqual(model.screen, .main); XCTAssertNotNil(model.error); XCTAssertFalse(model.busy)
     }
 
