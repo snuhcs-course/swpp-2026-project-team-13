@@ -136,7 +136,10 @@ jobs:
 
   frontend:
     if: "!startsWith(github.ref, 'refs/heads/diagnostics/audio-')"
-    runs-on: macos-latest
+    # ARM hosts can be cancelled before checkout while acquiring a runner:
+    # https://github.com/actions/runner-images/issues/15291
+    # Keep all device, simulator and audible-output checks on the Intel host.
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - name: Fetch pinned external instrument bank and license
