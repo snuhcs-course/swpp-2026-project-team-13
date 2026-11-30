@@ -30,21 +30,22 @@ automatic paid request.
 
 Operator/contact, 2026-12-07 effective date, age 14+, 12/7–12/13 free beta,
 account/learning retention until deletion or 90 days after beta (whichever comes
-first), 30-day logs/backups and separate permission for public original examples
-are approved. Hosting location, infrastructure retention/access and actual
-OpenRouter/provider processing settings still need confirmation. See
-`BETA-POLICY-REVIEW.txt` and the two short requests in `BETA-OPERATIONS-QUESTIONS.txt`.
+first), maximum 30-day optional recovery backups and separate permission for
+public original examples are approved. The policy describes actual school
+infrastructure and external AI processing without making unverified guarantees
+about provider training/retention or school-managed security logs.
+See `BETA-POLICY-REVIEW.txt` for the agreed scope.
 
-After review, update **both** copies of `service-information.json`:
+Keep **both** copies of `service-information.json` in sync:
 
 - `frontend/IPadApp/IPadApp/Resources/service-information.json`
 - `backend/policies/service-information.json`
 
-Replace `backend/policies/privacy.txt` and `terms.txt` with approved documents,
-then set `policies_ready=true`. Public, login-free URLs are `/legal/privacy/`
-and `/legal/terms/`. Until approval the URLs return 503 and the app says the
-documents are being prepared. Do not distribute this draft configuration as an
-external beta; `python scripts/check_beta_release.py` intentionally rejects it.
+The no-placeholder documents in `backend/policies/privacy.txt` and `terms.txt`
+are enabled with `policies_ready=true`. Public, login-free URLs are
+`/legal/privacy/` and `/legal/terms/`. They become reachable when this backend is
+deployed; the setting does not deploy or upload anything automatically.
+`python scripts/check_beta_release.py` checks metadata and actual bundle contents.
 
 ## Build and TestFlight
 
