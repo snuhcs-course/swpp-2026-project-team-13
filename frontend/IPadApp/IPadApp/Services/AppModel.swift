@@ -421,6 +421,7 @@ import PencilKit
             // The account is gone, so local failures must not keep this user signed in.
             var cleaned = true
             do { if try TokenVault.read(server: base.absoluteString) == token { try TokenVault.delete(server: base.absoluteString) } } catch { cleaned = false }
+            removeDailyStorage()
             // Remove the records last: leaving the session saves its drawing into this store.
             cancelLogin()
             do { try local?.removeAll() } catch { cleaned = false }

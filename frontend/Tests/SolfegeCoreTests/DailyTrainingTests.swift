@@ -68,6 +68,37 @@ final class DailyTrainingTests: XCTestCase {
         XCTAssertEqual(DailyPlanner.dayKey(lateNight, calendar: calendar), "2026-11-16")
         XCTAssertEqual(DailyPlanner.dayKey(lateNight.addingTimeInterval(120), calendar: calendar), "2026-11-17")
     }
+    func testStreakCountsFinishedDaysInARowAndWaitsForToday() {
+        var streak = DailyStreak()
+        XCTAssertEqual(streak.current(today: "2026-12-01"), 0)
+        for day in ["2026-11-27", "2026-11-28", "2026-11-29", "2026-11-30"] { XCTAssertTrue(streak.record(day)) }
+        XCTAssertFalse(streak.record("2026-11-30"), "A day is recorded once")
+        XCTAssertEqual(streak.current(today: "2026-12-01"), 4, "Yesterday's run still counts before today is done")
+        streak.record("2026-12-01")
+        XCTAssertEqual(streak.current(today: "2026-12-01"), 5)
+        XCTAssertEqual(streak.current(today: "2026-12-03"), 0, "A missed day ends the run")
+        streak.record("2026-11-25")
+        XCTAssertEqual(streak.current(today: "2026-12-01"), 5, "A gap before the run is not counted")
+    }
+    func testStreakStepsAcrossMonthsYearsAndIgnoresBadKeys() {
+        XCTAssertEqual(DailyStreak.day(before: "2026-03-01"), "2026-02-28")
+        XCTAssertEqual(DailyStreak.day(before: "2028-03-01"), "2028-02-29")
+        XCTAssertEqual(DailyStreak.day(before: "2027-01-01"), "2026-12-31")
+        var streak = DailyStreak()
+        XCTAssertFalse(streak.record("2026-02-30")); XCTAssertFalse(streak.record("today"))
+        streak.record("2026-12-31"); streak.record("2027-01-01")
+        XCTAssertEqual(streak.current(today: "2027-01-01"), 2)
+    }
+    func testStreakKeepsOnlyTheMostRecentDays() throws {
+        var streak = DailyStreak()
+        var day = "2026-12-31"
+        for _ in 0..<(DailyStreak.limit + 10) { streak.record(day); day = try XCTUnwrap(DailyStreak.day(before: day)) }
+        XCTAssertEqual(streak.days.count, DailyStreak.limit)
+        XCTAssertEqual(streak.days.last, "2026-12-31")
+        XCTAssertEqual(streak.current(today: "2026-12-31"), DailyStreak.limit)
+        let decoded = try JSONDecoder().decode(DailyStreak.self, from: JSONEncoder().encode(streak))
+        XCTAssertEqual(decoded, streak)
+    }
     func testLevelsMapToMinigameDifficulty() {
         XCTAssertEqual(PracticeLevel.level3.minigameDifficulty, .beginner)
         XCTAssertEqual(PracticeLevel.level4.minigameDifficulty, .intermediate)

@@ -154,10 +154,10 @@ import SwiftUI
         close(); journal=committedJournal; stageCommitted=false
         selectedTiePiece=nil; tieMode=false; message=""; missingPosition=nil; page = .setup
     }
-    // Daily Training plays the first round of a regular set.
-    func newDailyRound(difficulty: MemoryDifficulty) {
+    // Daily Training plays a whole regular set at the user's difficulty.
+    func newDailySet(difficulty: MemoryDifficulty) {
         level = difficulty.rawValue
-        newSet(limit:1)
+        newSet()
     }
     func newStageRound(_ q: DrillStageQuestion) {
         stageCommitted=false
@@ -170,7 +170,7 @@ import SwiftUI
         if draft?.finished == false { abandon() }
         begin(set:[round.id],index:0)
     }
-    func newSet(limit: Int? = nil) {
+    func newSet() {
         stageCommitted=false
         guard let catalog, connection != nil, !storageFailed else { return }
         if draft != nil && draft?.finished == false { abandon() }
@@ -184,7 +184,7 @@ import SwiftUI
             recentRhythmKeys:Set(heard.suffix(40).compactMap { byId[$0.roundId]?.rhythmKey }))
         guard !selected.isEmpty else { error = "이 난이도의 문제가 없어요."; return }
         let ids = selected.map(\.id)
-        begin(set:limit.map { Array(ids.prefix($0)) } ?? ids,index:0)
+        begin(set:ids,index:0)
     }
     private func begin(set: [String], index: Int, hash: String? = nil) {
         guard let r = catalog?.rounds.first(where: { $0.id == set[index] }) else { return }

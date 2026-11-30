@@ -70,11 +70,85 @@ import XCTest
         XCTAssertNil(model.daily.activeIndex)
         XCTAssertEqual(model.daily.plan?.isComplete, true)
 
+        XCTAssertEqual(model.dailyStreakCount(), 1, "Finishing every item counts today")
+
         // The same day keeps the same, finished set.
         let again = try await freshModel(scope: scope)
         again.openDaily()
         XCTAssertEqual(again.daily.plan, model.daily.plan)
-        if let key = model.dailyStorageKey { UserDefaults.standard.removeObject(forKey: key) }
+        XCTAssertEqual(again.dailyStreakCount(), 1)
+        model.removeDailyStorage()
+    }
+
+    func testStreakGrowsOnlyWhenTheWholeSetIsDoneAndAccountRemovalClearsIt() async throws {
+        let scope = "daily-streak-" + UUID().uuidString
+        let model = try await freshModel(scope: scope)
+        model.removeDailyStorage()
+        let today = DailyPlanner.dayKey(Date())
+        var earlier = DailyStreak()
+        let yesterday = try XCTUnwrap(DailyStreak.day(before: today))
+        earlier.record(try XCTUnwrap(DailyStreak.day(before: yesterday))); earlier.record(yesterday)
+        let streakKey = try XCTUnwrap(model.dailyStreakKey)
+        UserDefaults.standard.set(try JSONEncoder().encode(earlier), forKey: streakKey)
+
+        model.openDaily()
+        XCTAssertEqual(model.dailyStreakCount(), 2, "Yesterday's run shows before today is done")
+        let plan = try XCTUnwrap(model.daily.plan)
+        for index in plan.items.indices.dropLast() { model.completeDailyItem(index) }
+        XCTAssertEqual(model.dailyStreakCount(), 2, "A partly finished day does not count")
+        model.completeDailyItem(plan.items.count - 1)
+        XCTAssertEqual(model.dailyStreakCount(), 3)
+
+        let again = try await freshModel(scope: scope)
+        again.loadDailyStreak()
+        XCTAssertEqual(again.dailyStreakCount(), 3)
+        again.removeDailyStorage()
+        XCTAssertNil(UserDefaults.standard.data(forKey: streakKey))
+        XCTAssertNil(UserDefaults.standard.data(forKey: try XCTUnwrap(again.dailyStorageKey)))
+        XCTAssertEqual(again.dailyStreakCount(), 0)
+    }
+
+    func testMemoryRunShowsTheSetEndOnlyOnTheLastAnsweredQuestion() async throws {
+        let api = try DemoExamAPI(outcome: "completed", storageScope: UUID().uuidString)
+        let connection = RhythmConnection(api: api, profileId: UUID(), demo: true, generation: UUID())
+        defer { if let folder = try? LocalStore(scope: connection.scope).root { try? FileManager.default.removeItem(at: folder) } }
+        let game = MelodyRunModel(connection: connection, stageMode: true); defer { game.stop() }
+        await game.prepareContent()
+        game.newDailySet(difficulty: .beginner)
+        for index in 0..<game.setCount {
+            try await waitUntil { game.page == .playing && !game.advancing }
+            XCTAssertEqual(game.setIndex, index)
+            game.finish()
+            XCTAssertEqual(game.page, .result)
+            XCTAssertEqual(game.showsSetEnd, index == game.setCount - 1)
+            guard index < game.setCount - 1 else { break }
+            game.next()
+            // The next question loads for about a second while the answered one stays on screen.
+            XCTAssertEqual(game.page, .result)
+            XCTAssertTrue(game.advancing)
+            XCTAssertFalse(game.showsSetEnd, "Moving to the last question must not show the set's end button")
+        }
+    }
+
+    func testDailyMinigamesOpenAWholeSet() async throws {
+        let api = try DemoExamAPI(outcome: "completed", storageScope: UUID().uuidString)
+        let connection = RhythmConnection(api: api, profileId: UUID(), demo: true, generation: UUID())
+        defer { if let folder = try? LocalStore(scope: connection.scope).root { try? FileManager.default.removeItem(at: folder) } }
+
+        let memory = MelodyRunModel(connection: connection, stageMode: true); defer { memory.stop() }
+        await memory.prepareContent()
+        memory.newDailySet(difficulty: .beginner)
+        XCTAssertNil(memory.error)
+        XCTAssertEqual(memory.setExcerpts.count, MemoryDifficulty.beginner.barPlan.count)
+        XCTAssertFalse(memory.isLastRound, "The Daily item ends after the set's last question, not the first")
+
+        let rhythm = RhythmPuzzleModel(connection: connection, stageMode: true); defer { rhythm.close() }
+        await rhythm.prepareContent()
+        rhythm.newDailySet(difficulty: .beginner)
+        XCTAssertNil(rhythm.error)
+        let draft = try XCTUnwrap(rhythm.draft)
+        XCTAssertGreaterThan(draft.setIds.count, 1)
+        XCTAssertEqual(draft.index, 0)
     }
 
     func testLosingTheNetworkClosesOnlyServerItemsAndTheEndButtonSkipsThem() async throws {

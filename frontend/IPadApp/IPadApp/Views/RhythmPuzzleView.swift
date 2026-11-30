@@ -79,7 +79,8 @@ struct RhythmPuzzleView: View {
             }) { showingSpecialHint = true }
         }
         .onChange(of:game.draft?.finished == true) { _, finished in if finished {
-            if let daily { do { try game.commitStage(); daily.finished() } catch { game.error=error.localizedDescription } }
+            // Every answered round is kept; the Daily item is done only when the set's last round is.
+            if let daily { do { try game.commitStage(); if lastRound { daily.finished() } } catch { game.error=error.localizedDescription } }
             let correct=game.draft?.record.outcome == "correct"
             stage?.report(DrillRoundResult(accuracy:correct ? 100 : 0,revealed:!correct,elapsedMs:0))
         } }
@@ -141,7 +142,7 @@ struct RhythmPuzzleView: View {
     private func play(_ round: RhythmRound, draft: RhythmDraft, compact: Bool, width: CGFloat) -> some View {
         VStack(alignment:.leading,spacing:14) {
             if let stage { DrillSetProgress(results:stage.results,index:stage.index) }
-            else if let daily { DailyProgressBar(done:daily.done,current:daily.index) } else { HStack(spacing:7) {
+            else { HStack(spacing:7) {
                 ForEach(draft.setIds.indices,id:\.self) { i in Capsule().fill(i < draft.index || (i == draft.index && draft.finished) ? SolfegeTheme.violet : SolfegeTheme.violet.opacity(0.13)).frame(height:6) }
                 Text("\(draft.index+1)/\(draft.setIds.count)").font(.caption.monospacedDigit()).padding(.leading,8)
             } }
@@ -224,7 +225,7 @@ struct RhythmPuzzleView: View {
                 if game.awaitingStart {
                     Button("시작") { stage?.activity(true); game.startPreparedRound() }.buttonStyle(PrimaryButton()).frame(width: 150)
                         .accessibilityIdentifier("rhythm-start")
-                } else if draft.finished, let daily { DailyNextButton(nextTitle:daily.nextTitle) { game.close(); daily.next() } }
+                } else if draft.finished, let daily, lastRound { DailyNextButton(nextTitle:daily.nextTitle,compact:false) { game.close(); daily.next() } }
                 else if draft.finished, let stage {
                     Button(stage.nextTitle,action:stage.next).buttonStyle(PrimaryButton()).frame(width:150).accessibilityIdentifier("drill-stage-next")
                 }
@@ -260,10 +261,11 @@ struct RhythmPuzzleView: View {
             }
         }.padding(.vertical,32)
     }
-    // Daily Training and a Drill stage skip setup and open one round at their difficulty.
+    private var lastRound: Bool { game.draft.map { $0.index+1 >= $0.setIds.count } ?? true }
+    // Daily Training opens a whole set and a Drill stage one round, both at their difficulty.
     private func startDaily() {
         guard game.page == .setup else { return }
-        if let daily { game.newDailyRound(difficulty:daily.difficulty) }
+        if let daily { game.newDailySet(difficulty:daily.difficulty) }
         else if let stage { game.newStageRound(stage.question) }
     }
     // Shown only if the stage's round could not start (content or storage failed).
@@ -276,7 +278,7 @@ struct RhythmPuzzleView: View {
         }.frame(maxWidth:.infinity).padding(.vertical,80)
     }
     private func back() {
-        if stage != nil || (game.page == .playing && !(daily != nil && game.draft?.finished == true)) { game.pause(); confirmingExit=true; return }
+        if stage != nil || (game.page == .playing && !(daily != nil && game.draft?.finished == true && lastRound)) { game.pause(); confirmingExit=true; return }
         leave()
     }
     private func leave() {

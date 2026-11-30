@@ -9,6 +9,7 @@ struct DailyTrainingView: View {
 
     private var plan: DailyPlan? { model.daily.plan }
     private var nextOpen: Int? { plan?.firstOpen(available: model.dailyAvailable) }
+    private var streak: Int { model.dailyStreakCount() }
 
     var body: some View {
         GeometryReader { proxy in
@@ -55,6 +56,10 @@ struct DailyTrainingView: View {
                 }
             }
             Text("오늘의 트레이닝").font(.system(size: 34, weight: .bold)).padding(.top, 6).accessibilityAddTraits(.isHeader)
+            if streak > 0 {
+                DailyStreakLabel(days: streak, size: 16, icon: .white, text: .white).opacity(0.9).padding(.top, 8)
+                    .accessibilityIdentifier("daily-streak")
+            }
             Spacer(minLength: 24)
             DailyRing(done: plan?.items.map(\.completed) ?? [], size: ring).frame(maxWidth: .infinity)
             Spacer(minLength: 24)
@@ -141,8 +146,6 @@ struct DailyTrainingView: View {
     @ViewBuilder private func game(_ item: DailyItem) -> some View {
         let context = DailyGameContext(
             difficulty: model.dailyPracticeLevel.minigameDifficulty,
-            done: model.daily.plan?.items.map(\.completed) ?? [],
-            index: item.id,
             nextTitle: model.dailyNextTitle(after: item.id),
             finished: { model.completeDailyItem(item.id) },
             next: { model.advanceDaily() },
@@ -155,11 +158,10 @@ struct DailyTrainingView: View {
     }
 }
 
-// What a minigame needs to run as one Daily Training item.
+// What a minigame needs to run one whole set as one Daily Training item.
+// `finished` is called once the set's last question is answered.
 struct DailyGameContext {
     let difficulty: MemoryDifficulty
-    let done: [Bool]
-    let index: Int
     // nil when nothing is left to open, so the button finishes the set.
     let nextTitle: String?
     let finished: () -> Void
@@ -171,6 +173,8 @@ struct DailyGameContext {
 // The button at the end of every item: "다음 항목 · <name>" or "완료".
 struct DailyNextButton: View {
     let nextTitle: String?
+    // Matches the size of the buttons next to it (Rhythm puzzle uses the large style).
+    var compact = true
     let action: () -> Void
     var body: some View {
         Button(action: action) {
@@ -179,11 +183,11 @@ struct DailyNextButton: View {
                 if let nextTitle { Text(nextTitle).font(.system(size: 15)).opacity(0.85).lineLimit(1) }
             }
         }
-        .buttonStyle(PrimaryButton(compact: true)).accessibilityIdentifier("daily-next")
+        .buttonStyle(PrimaryButton(compact: compact)).accessibilityIdentifier("daily-next")
     }
 }
 
-// Marks a minigame or Practice screen as part of today's set.
+// Marks a minigame screen as part of today's set. The bar below it counts the set's questions.
 struct DailyChip: View {
     var body: some View {
         Text("오늘의 트레이닝").font(.system(size: 13, weight: .bold)).foregroundStyle(SolfegeTheme.violet)
@@ -191,16 +195,18 @@ struct DailyChip: View {
     }
 }
 
-// One segment per item, filled as each is finished; the number is the item being played.
-struct DailyProgressBar: View {
-    let done: [Bool]
-    let current: Int
+// "🔥 5일 연속" in the app's outline icon style; the home key and S24 pick the colours.
+struct DailyStreakLabel: View {
+    let days: Int
+    var size: CGFloat = 15
+    var icon: Color = SolfegeTheme.violet
+    var text: Color = SolfegeTheme.deepViolet
     var body: some View {
-        HStack(spacing: 7) {
-            ForEach(done.indices, id: \.self) { i in Capsule().fill(done[i] ? SolfegeTheme.violet : SolfegeTheme.violet.opacity(0.13)).frame(height: 6) }
-            Text("\(current + 1)/\(done.count)").font(.caption.monospacedDigit()).padding(.leading, 8)
-        }.accessibilityElement(children: .ignore)
-            .accessibilityLabel("오늘의 트레이닝 \(done.count)개 중 \(current + 1)번째, \(done.filter { $0 }.count)개 완료")
+        HStack(spacing: 5) {
+            Image(systemName: "flame").font(.system(size: size + 1, weight: .medium)).foregroundStyle(icon)
+            Text("\(days)일 연속").font(.system(size: size, weight: .bold)).foregroundStyle(text)
+        }
+        .accessibilityElement(children: .ignore).accessibilityLabel("\(days)일 연속 완료")
     }
 }
 

@@ -8,6 +8,9 @@ struct DailyTrainingState: Equatable {
     var presentedGame: DailyItem?
     // A minigame to show as soon as S24 is back on screen (after a Practice item).
     var pendingGame: DailyItem?
+    // Finished days for the signed-in profile, and the storage key they were read from.
+    var streak = DailyStreak()
+    var streakKey: String?
 }
 
 // Each item uses its own screens. Daily Training only picks the set, remembers what is done,
@@ -18,6 +21,25 @@ extension AppModel {
         // Demo storage scopes (used by tests) keep separate sets.
         let origin = demo ? "demo" + (demoScope.map { ":" + $0 } ?? "") : server
         return "sori.daily.v1.\(origin).\(profile.id.uuidString.lowercased())"
+    }
+    var dailyStreakKey: String? { dailyStorageKey.map { $0.replacingOccurrences(of: "sori.daily.v1.", with: "sori.daily.streak.v1.") } }
+    // Days in a row with the whole set finished; shown on the home key and on S24.
+    func dailyStreakCount(now: Date = Date()) -> Int { daily.streak.current(today: DailyPlanner.dayKey(now)) }
+    func loadDailyStreak() {
+        guard daily.streakKey != dailyStreakKey else { return }
+        let stored = dailyStreakKey.flatMap { UserDefaults.standard.data(forKey: $0) }
+        daily.streak = stored.flatMap { try? JSONDecoder().decode(DailyStreak.self, from: $0) } ?? DailyStreak()
+        daily.streakKey = dailyStreakKey
+    }
+    private func recordDailyStreak(_ day: String) {
+        loadDailyStreak()
+        guard let key = daily.streakKey, daily.streak.record(day) else { return }
+        if let data = try? JSONEncoder().encode(daily.streak) { UserDefaults.standard.set(data, forKey: key) }
+    }
+    // Account deletion removes this profile's Daily Training set and streak along with its other records.
+    func removeDailyStorage() {
+        for key in [dailyStorageKey, dailyStreakKey].compactMap({ $0 }) { UserDefaults.standard.removeObject(forKey: key) }
+        daily = DailyTrainingState()
     }
     // Practice keeps the level the user chose last; a new user starts at Level 1.
     var dailyPracticeLevel: PracticeLevel {
@@ -65,6 +87,8 @@ extension AppModel {
     private func saveDaily(_ plan: DailyPlan) {
         if daily.plan != plan { daily.plan = plan }
         if let key = dailyStorageKey, let data = try? JSONEncoder().encode(plan) { UserDefaults.standard.set(data, forKey: key) }
+        // A day counts toward the streak once every item of its set is done.
+        if plan.isComplete { recordDailyStreak(plan.day) } else { loadDailyStreak() }
     }
     func startDailyItem(_ index: Int) {
         guard !busy, let item = daily.plan?.items[safe: index], !item.completed, dailyAvailable(item) else { return }
