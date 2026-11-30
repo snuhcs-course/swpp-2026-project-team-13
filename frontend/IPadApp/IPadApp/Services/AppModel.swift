@@ -2,7 +2,7 @@ import SwiftUI
 import PencilKit
 
 @MainActor final class AppModel: ObservableObject {
-    enum Screen: String { case main, home, practiceLevels, practiceQuestions, recommendingExam, examSelection, levelTest, question, exam, result, history, settings, minigames, classical, dailyTraining }
+    enum Screen: String { case main, home, practiceLevels, practiceQuestions, recommendingExam, examSelection, levelTest, question, exam, result, history, profile, settings, minigames, classical, dailyTraining }
     @Published var screen: Screen = .main
     @Published var profile: UserProfile?
     @Published var questions: [QuestionSummary] = []
@@ -31,6 +31,17 @@ import PencilKit
     @Published var selectedMode: StudyMode = .practice
     @Published var session: SessionRecord?
     @Published var history: [SessionRecord] = []
+    @Published var accountActivity: AccountActivity?
+    @Published var activityLoading = false
+    @Published var activityError: String?
+    @Published var showingAIConsent = false
+    @Published var acceptingAIConsent = false
+    @Published var checkingAIConsent = false
+    @Published var aiConsentError: String?
+    private var consentState: AIConsentState?
+    private enum ConsentContinuation { case exam, levelTest, submit, retry }
+    private var consentContinuation: ConsentContinuation?
+    private var activityRequest = UUID()
     @Published private(set) var practiceResumeId: UUID?
     @Published var daily = DailyTrainingState()
     @Published var busy = false
@@ -133,10 +144,15 @@ import PencilKit
     init(httpSession: URLSession? = nil, demoScope: String? = nil) {
         self.httpSession = httpSession; self.demoScope = demoScope
         let d = UserDefaults.standard
-        // First launch starts at signup; a build with no server has only the demo to offer.
-        demo = d.object(forKey: "sori.demo") as? Bool ?? !Self.hasConfiguredServer
-        let savedServer = d.string(forKey: "sori.server") ?? Self.defaultServer
+        let connection = DeploymentConfiguration.initialConnection(savedServer:d.string(forKey:"sori.server"),
+            savedDemo:d.object(forKey:"sori.demo") as? Bool, development:DeploymentConfiguration.developmentToolsEnabled,
+            configured:Bundle.main.object(forInfoDictionaryKey:"APIBaseURL") as? String ?? "")
+        demo = connection.demo
+        let savedServer = connection.server
         server = savedServer
+        // Origin-scoped credentials and old drafts are preserved, never copied to
+        // a different host. Returning testers may need to log in once again.
+        d.set(savedServer,forKey:"sori.server"); d.set(connection.demo,forKey:"sori.demo")
         demoOutcome = d.string(forKey: "sori.demoOutcome") ?? "completed"
         // Returning users land on login. Older builds never set the flag, so a stored token counts too.
         showingSignup = !d.bool(forKey: Self.accountUsedKey) && (try? TokenVault.read(server: savedServer))?.isEmpty != false
@@ -157,17 +173,19 @@ import PencilKit
     private static var hasConfiguredServer: Bool { !(Bundle.main.object(forInfoDictionaryKey: "APIBaseURL") as? String ?? "").isEmpty }
     static var defaultServer: String {
         let configured = Bundle.main.object(forInfoDictionaryKey: "APIBaseURL") as? String ?? ""
-        if configured.isEmpty { return "https://your-server.example/api/v1/" }
+        if !DeploymentConfiguration.developmentToolsEnabled || configured.isEmpty { return DeploymentConfiguration.productionAPI }
         return configured.hasSuffix("/api/v1/") ? configured : configured.trimmingCharacters(in: CharacterSet(charactersIn: "/")) + "/api/v1/"
     }
     func report(_ error: Error) {
         if error is CancellationError { return }
-        self.error = error.localizedDescription
+        self.error = NetworkDiagnostics.userMessage(error) ?? error.localizedDescription
     }
     func run(_ label: String, operation: () async throws -> Void) async {
         guard !busy, !authenticating else { return }; busy = true; busyText = label
         let generation = UUID(); operationGeneration = generation
         defer { if operationGeneration == generation { busy = false } }
+        await Task.yield()
+        guard operationGeneration == generation else { return }
         do { try await operation() } catch { if operationGeneration == generation { report(error) } }
     }
     private func clearUserState() {
@@ -176,6 +194,8 @@ import PencilKit
         player.stopForPreparation(); drawing.freeze(true)
         operationGeneration = UUID(); busy = false; pollGeneration = UUID()
         api = nil; store = nil; profile = nil; questions = []; history = []; session = nil; practiceResumeId = nil
+        accountActivity = nil; activityError = nil; activityLoading = false; activityRequest = UUID()
+        consentState = nil; showingAIConsent = false; acceptingAIConsent = false; checkingAIConsent = false; consentContinuation = nil; aiConsentError = nil
         classicalQuestions = []; classicalLoaded = false; classicalPage = 0; classicalHasNextPage = false; selectedComposer = nil; selectedPracticeLevel = nil; recommendedExam = nil
         examOffer = nil; levelTest = nil; levelTestDetail = false; selectedQuestion = nil; template = nil; submittedImage = nil; mainScore = nil
         correctScoreImage = nil; correctScoreError = nil; prepared = false; connected = false
@@ -308,7 +328,8 @@ import PencilKit
         guard !Task.isCancelled, server == requested else { return }
         checkedUsername = (requested, username, status)
     }
-    func signup(username: String, displayName: String, password: String) async {
+    func signup(username: String, displayName: String, password: String, ageConfirmed: Bool = false) async {
+        guard ageConfirmed else { report(SolfegeError.configuration("이번 베타는 만 14세 이상만 참여할 수 있어요. 연령 확인 항목을 확인해 주세요.")); return }
         guard let base = URL(string: server), let origin = Origin(base) else { report(SolfegeError.configuration("API 주소를 확인해 주세요.")); return }
         if let deadline = signupDeadlines[origin.key], deadline > Date() { signupRetryUntil = deadline; return }
         authentication.cancel(); clearUserState(); demo = false; saveConnection()
@@ -320,7 +341,7 @@ import PencilKit
         do {
             let client = try HTTPExamAPI(base: base, session: httpSession)
             client.isCurrent = { [weak self] in self?.authentication.matches(ticket) == true }
-            let result = try await client.signup(username: username, displayName: displayName, password: password)
+            let result = try await client.signup(username: username, displayName: displayName, password: password,ageConfirmed:ageConfirmed)
             guard authentication.accept(result.accessToken, for: ticket) else { return }
             uncertainSignup = nil; signupDeadlines[origin.key] = nil; signupRetryUntil = nil; showingSignup = false
             try TokenVault.save(result.accessToken, server: base.absoluteString); sessionOnlyToken = nil
@@ -486,6 +507,7 @@ import PencilKit
         }
     }
     func startRecommendedExam() async {
+        guard await requireAIConsent(then:.exam) else { return }
         guard !busy, !authenticating else { return }
         if pendingCreation { await recoverPending(); return }
         if let active = history.filter({ $0.blocksNewExam }).last {
@@ -570,6 +592,7 @@ import PencilKit
 
     /// Starts the next stage: the server fixes the question, then the usual intro screen opens.
     func startLevelTestStage() async {
+        guard await requireAIConsent(then:.levelTest) else { return }
         if pendingCreation { await recoverPending(); return }
         await run("레벨 테스트 문제를 준비하는 중이에요") {
             guard let api = self.api, let store = self.store else { return }
@@ -851,6 +874,7 @@ import PencilKit
         do { try store.write(drawing.canvas.drawing.dataRepresentation(), name: "drawing.pkdrawing", id: record.id); record.hasDrawing = !drawing.canvas.drawing.strokes.isEmpty; try persist(record); saveFailed = false; drawing.freeze(isLocked) } catch { report(error) }
     }
     func submit() async {
+        if session?.attempt.studyMode == .exam, !(await requireAIConsent(then:.submit)) { return }
         guard !writingTutorialOpen else { return }
         await run("답안을 안전하게 제출하는 중") {
             guard let api = self.api, let store = self.store, var record = self.session else { return }
@@ -980,6 +1004,7 @@ import PencilKit
         }
     }
     func retryGrading() async {
+        guard await requireAIConsent(then:.retry) else { return }
         await run("채점을 다시 요청하는 중") {
             guard let api = self.api, var record = self.session, record.attempt.studyMode == .exam, record.grading?.canRetry == true else { return }
             if record.gradingRetryKey == nil { record.gradingRetryKey = UUID(); try self.persist(record) }
@@ -1098,5 +1123,99 @@ import PencilKit
         guard let record = session, record.attempt.status == "submitted",
               (record.attempt.studyMode == .practice ? record.selfAssessment?.isCompleted == true : record.grading?.status == "completed") else { return }
         try? store?.releaseReproducibleAssets(record.id)
+    }
+}
+
+extension AppModel {
+    private func requireAIConsent(then continuation: ConsentContinuation) async -> Bool {
+        if demo { return true }
+        if consentState?.isCurrent == true { return true }
+        guard !checkingAIConsent, !busy, let api, let store, let userID=profile?.id else { return false }
+        checkingAIConsent=true
+        defer { if self.store === store { checkingAIConsent=false } }
+        do {
+            let value = try await api.aiConsent()
+            guard profile?.id == userID, self.store === store else { return false }
+            consentState = value
+            if value.isCurrent { return true }
+            consentContinuation = continuation; aiConsentError = nil; showingAIConsent = true
+        } catch { if profile?.id == userID, self.store === store { report(error) } }
+        return false
+    }
+    func cancelAIConsent() {
+        guard !acceptingAIConsent else { return }
+        showingAIConsent = false; consentContinuation = nil; aiConsentError = nil
+    }
+    func acceptAIConsent() async {
+        guard !acceptingAIConsent, let api, let store, let userID=profile?.id else { return }
+        acceptingAIConsent = true; aiConsentError = nil
+        defer { if self.store === store { acceptingAIConsent = false } }
+        do {
+            let value = try await api.acceptAIConsent()
+            guard profile?.id == userID, self.store === store else { return }
+            guard value.isCurrent else { throw SolfegeError.transport("AI 답안 전송 동의를 저장하지 못했어요.") }
+            consentState = value; showingAIConsent = false
+            let next = consentContinuation; consentContinuation = nil
+            switch next {
+            case .exam: await startRecommendedExam()
+            case .levelTest: await startLevelTestStage()
+            case .submit: await submit()
+            case .retry: await retryGrading()
+            case nil: break
+            }
+        } catch { if profile?.id == userID, self.store === store { aiConsentError = error.localizedDescription } }
+    }
+    func refreshActivity(month: String, append: Bool = false) async {
+        guard let api, let userID=profile?.id else { return }
+        let requestID=UUID(); activityRequest=requestID; activityLoading=true; activityError=nil
+        defer { if activityRequest == requestID { activityLoading=false } }
+        do {
+            let page = append && accountActivity?.month == month ? (accountActivity?.page ?? 0)+1 : 1
+            var value: AccountActivity
+            if demo { value=localActivity(month:month) }
+            else { value=try await api.accountActivity(month:month,page:page) }
+            guard profile?.id == userID, activityRequest == requestID else { return }
+            try value.validate(month:month)
+            if append, let previous=accountActivity, previous.month == month {
+                let ids=Set(previous.records.map(\.id)); value.records=previous.records+value.records.filter { !ids.contains($0.id) }
+            }
+            accountActivity=value
+        } catch { if profile?.id == userID, activityRequest == requestID { activityError=error.localizedDescription } }
+    }
+    private func localActivity(month: String) -> AccountActivity {
+        let now=Date(), cal=ActivityCalendar.seoul
+        let week=cal.dateInterval(of:.weekOfYear,for:now)!
+        let facts=history.map { record -> AccountActivityRecord in
+            let done=record.attempt.studyMode == .practice ? record.selfAssessment?.isCompleted == true : record.grading?.status == "completed"
+            let completedAt=record.attempt.studyMode == .practice ? record.selfAssessment?.completedAt : record.grading?.updatedAt
+            return AccountActivityRecord(id:record.id,mode:record.attempt.studyMode.rawValue,title:record.attempt.question.title,
+                questionId:record.attempt.question.id,status:record.attempt.status,completed:done,
+                activityAt:(done ? completedAt : nil) ?? record.attempt.submittedAt ?? record.attempt.createdAt,
+                score:record.grading?.score,gradingStatus:record.grading?.status,ratingDelta:record.grading?.ratingChange?.delta,
+                difficultyScore:record.attempt.question.difficultyScore)
+        }
+        let selected=facts.filter { ActivityCalendar.monthKey($0.activityAt) == month }.sorted { $0.activityAt > $1.activityAt }
+        func counts(_ rows:[AccountActivityRecord]) -> ActivityCounts {
+            let done=rows.filter(\.completed)
+            return ActivityCounts(examCount:done.filter { $0.mode == "exam" }.count,practiceCount:done.filter { $0.mode == "practice" }.count,
+                activeDays:Set(done.map { cal.startOfDay(for:$0.activityAt) }).count)
+        }
+        let formatter=DateFormatter(); formatter.calendar=cal; formatter.timeZone=cal.timeZone; formatter.dateFormat="yyyy-MM-dd"
+        return AccountActivity(month:month,timezone:"Asia/Seoul",weekStart:formatter.string(from:week.start),
+            weekEnd:formatter.string(from:week.end.addingTimeInterval(-1)),weekly:counts(facts.filter { $0.activityAt >= week.start && $0.activityAt < week.end }),
+            monthly:counts(selected),rating:examOffer?.rating.value,latestRatingDelta:facts.first(where:{$0.ratingDelta != nil})?.ratingDelta,
+            count:selected.count,hasNext:false,page:1,records:Array(selected.prefix(50)),serverTime:now)
+    }
+    func openActivityRecord(_ item: AccountActivityRecord) async {
+        if let local=history.first(where:{$0.id == item.id}) { await open(local); return }
+        await run("연습 결과를 불러오는 중") {
+            guard let api=self.api, let store=self.store else { return }
+            let attempt=try await api.attempt(item.id)
+            guard attempt.status == "submitted" else { throw SolfegeError.storage("미제출 필기는 작성하던 iPad에서 이어서 열어 주세요.") }
+            guard self.store === store else { throw CancellationError() }
+            let record=SessionRecord(attempt:attempt)
+            self.levelTestDetail=attempt.levelTestStage != nil
+            try self.persist(record); try await self.presentExam(record)
+        }
     }
 }

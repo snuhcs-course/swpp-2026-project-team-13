@@ -18,7 +18,7 @@ import XCTest
     var signupCalls = 0
     var loginCalls = 0
     var availabilityCalls = 0
-    var signupBody: [String: String]?
+    var signupBody: [String: Any]?
     var lastAuthorization: String?
     var held: ((AuthenticationAppProtocol) -> Bool)?
 
@@ -41,7 +41,7 @@ import XCTest
                 request.respond(self.usernameCheck.status, data: Data(self.usernameCheck.body.utf8))
             } else if path.contains("auth/signup") {
                 self.signupCalls += 1
-                self.signupBody = Self.jsonBody(request.request)
+                self.signupBody = Self.objectBody(request.request)
                 self.lastAuthorization = request.request.value(forHTTPHeaderField: "Authorization")
                 if self.held?(request) == true { return }
                 if self.dropConnection {
@@ -61,11 +61,14 @@ import XCTest
         }
     }
     private static func jsonBody(_ request: URLRequest) -> [String: String]? {
-        guard let stream = request.httpBodyStream else { return request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] } }
+        objectBody(request) as? [String:String]
+    }
+    private static func objectBody(_ request: URLRequest) -> [String: Any]? {
+        guard let stream = request.httpBodyStream else { return request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } }
         stream.open(); defer { stream.close() }
         var data = Data(); var buffer = [UInt8](repeating: 0, count: 4096)
         while stream.hasBytesAvailable { let count = stream.read(&buffer, maxLength: buffer.count); if count <= 0 { break }; data.append(buffer, count: count) }
-        return try? JSONSerialization.jsonObject(with: data) as? [String: String]
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     }
     var success: Data { try! ContractJSON.encoder().encode(LoginResponse(accessToken: "signup-token", tokenType: "Bearer", user: user)) }
     func failure(_ code: String, fields: [FieldError] = [], retry: Int? = nil) -> Data {
@@ -84,7 +87,7 @@ import XCTest
 
 @MainActor final class SignupIntegrationTests: XCTestCase {
     private func signup(_ model: AppModel, username: String = "student01") async {
-        await model.signup(username: username, displayName: "청음 연습생", password: "quiet-lantern-48")
+        await model.signup(username: username, displayName: "청음 연습생", password: "quiet-lantern-48",ageConfirmed:true)
     }
 
     func testSuccessStoresTokenLinksLocalRecordsAndSurvivesRelaunch() async throws {
@@ -422,7 +425,10 @@ import XCTest
         let fixture = SignupFixture(); defer { fixture.cleanup() }
         let model = fixture.model(); model.openSignup()
         await signup(model)
-        XCTAssertEqual(fixture.signupBody, ["username": "student01", "display_name": "청음 연습생", "password": "quiet-lantern-48"])
+        XCTAssertEqual(fixture.signupBody?["username"] as? String,"student01")
+        XCTAssertEqual(fixture.signupBody?["display_name"] as? String,"청음 연습생")
+        XCTAssertEqual(fixture.signupBody?["password"] as? String,"quiet-lantern-48")
+        XCTAssertEqual(fixture.signupBody?["age_over_14"] as? Bool,true)
         XCTAssertTrue(model.connected); XCTAssertNil(model.error); XCTAssertEqual(model.screen, .main)
     }
 

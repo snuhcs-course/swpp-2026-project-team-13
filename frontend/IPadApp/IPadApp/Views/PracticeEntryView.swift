@@ -34,15 +34,14 @@ struct PracticeEntryView: View {
                         }.buttonStyle(PracticeCardStyle(raised: true)).accessibilityIdentifier("practice-open-levels")
                         Spacer(minLength: 28)
                         Button { model.navigate(.classical) } label: {
-                            HStack(spacing: 16) {
-                                Image(systemName: "pianokeys").font(.system(size: 28)).foregroundStyle(SolfegeTheme.muted).frame(width: 36)
+                            HStack(spacing: 10) {
+                                Image(systemName: "pianokeys").font(.system(size: 20)).foregroundStyle(SolfegeTheme.muted)
                                 Text("클래식").font(.system(size: 17, weight: .medium))
-                                Spacer()
-                                Image(systemName: "chevron.right").font(.system(size: 20)).foregroundStyle(SolfegeTheme.violet)
-                            }.padding(.horizontal, 4).frame(minHeight: 80)
-                                .overlay(alignment: .top) { Rectangle().fill(SolfegeTheme.keyEdge.opacity(0.65)).frame(height: 1) }
+                                Image(systemName: "chevron.right").font(.system(size: 16)).foregroundStyle(SolfegeTheme.violet)
+                            }.padding(.horizontal, 19).frame(minHeight: 52)
+                                .background(Color(red:0.965,green:0.962,blue:0.98),in:RoundedRectangle(cornerRadius:12))
                                 .contentShape(Rectangle())
-                        }.buttonStyle(.plain).accessibilityIdentifier("practice-open-classical")
+                        }.buttonStyle(.plain).frame(maxWidth:.infinity,alignment:.trailing).accessibilityIdentifier("practice-open-classical")
                     }.padding(.horizontal, margin).padding(.top, 24).padding(.bottom, 28)
                         .frame(minHeight: height, alignment: .topLeading)
                 }.scrollBounceBehavior(.basedOnSize)
@@ -53,16 +52,13 @@ struct PracticeEntryView: View {
     }
     private func resume(_ record: SessionRecord) -> some View {
         Button { Task { await model.open(record) } } label: {
-            HStack(spacing: 16) {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 16) { resumeTitle; resumeDetail(record) }
-                    VStack(alignment: .leading, spacing: 6) { resumeTitle; resumeDetail(record) }
-                }
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.right").font(.system(size: 20)).foregroundStyle(SolfegeTheme.violet)
-            }.frame(minHeight: 64).contentShape(Rectangle())
-                .overlay(alignment: .bottom) { Rectangle().fill(SolfegeTheme.keyEdge.opacity(0.65)).frame(height: 1) }
-        }.buttonStyle(.plain).accessibilityIdentifier("practice-resume")
+            HStack(spacing: 12) {
+                VStack(alignment:.trailing,spacing:6) { resumeTitle; resumeDetail(record) }
+                    .frame(maxWidth:390,alignment:.trailing)
+                Image(systemName: "chevron.right").font(.system(size: 16)).foregroundStyle(SolfegeTheme.violet)
+            }.padding(.horizontal,21).padding(.vertical,16).frame(minHeight:76)
+                .background(SolfegeTheme.soft,in:RoundedRectangle(cornerRadius:14)).contentShape(Rectangle())
+        }.buttonStyle(.plain).frame(maxWidth:.infinity,alignment:.trailing).accessibilityIdentifier("practice-resume")
     }
     private var resumeTitle: some View {
         Text("풀던 문제 이어서 하기").font(.system(size: 15, weight: .medium)).foregroundStyle(SolfegeTheme.muted)

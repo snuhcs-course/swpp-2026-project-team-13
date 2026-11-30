@@ -41,7 +41,7 @@ LOGIN = "/api/v1/auth/login/"
 FAST_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 PASSWORD = "quiet-lantern-48"
 PROXIES = (ipaddress.ip_network("172.30.0.10/32"),)
-VALID = {"username": "student01", "display_name": "청음 연습생", "password": PASSWORD}
+VALID = {"username": "student01", "display_name": "청음 연습생", "password": PASSWORD, "age_over_14":True}
 User = get_user_model()
 
 
@@ -227,6 +227,13 @@ class SignupValidationTests(ErrorAssertions, TestCase):
             with self.subTest(field=field, value=repr(value), code=code):
                 body = without(field) if value is None else form(**{field: value})
                 self.assertEqual(self.fields_for(body), [(field, code)])
+
+    def test_missing_or_false_age_confirmation_cannot_create_an_account(self):
+        for value in (None,False,1,'true'):
+            body=form(age_over_14=value)
+            if value is None: body.pop('age_over_14')
+            detail=self.assert_error(post_json(self.client,body),400,'AGE_CONFIRMATION_REQUIRED')
+            self.assert_nothing_created()
 
     def test_length_boundaries_count_code_points(self):
         accepted = [form(username="abcd"), form(username="a" * 20), form(username="a_1_", display_name="x"), form(username="emoji_name", display_name="🎵" * 20)]

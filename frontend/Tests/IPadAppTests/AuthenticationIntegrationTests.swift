@@ -43,6 +43,9 @@ final class AuthenticationAppProtocol: URLProtocol {
                     request.respond(self.loginStatus, data: self.failure(self.loginStatus == 429 ? "RATE_LIMITED" : "INVALID_CREDENTIALS", retry: self.loginStatus == 429 ? 1000 : nil))
                 }
             } else if path.contains("auth/logout") { request.respond(204, json: false) }
+            else if path.contains("/me/ai-consent") {
+                request.respond(200,data:try! ContractJSON.encoder().encode(AIConsentState(version:AIConsentState.currentVersion,accepted:true,acceptedAt:Date())))
+            }
             else if path.contains("/me") { request.respond(200, data: try! ContractJSON.encoder().encode(self.activeUser)) }
             else if path.contains("/questions") {
                 request.respond(self.rejectedQuestions ? 401 : 200, data: self.rejectedQuestions ? self.failure("AUTHENTICATION_REQUIRED") : try! Bundled.data("questions", ext: "json"))

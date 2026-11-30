@@ -63,6 +63,22 @@ PRs and main retain all backend/frontend, full/slim simulator and device checks.
 An isolated green run is insufficient: the full mixed flow must pass before
 merging or distributing a UAT release. Current results are recorded in PR #28.
 
+## First count-in beat
+
+Exam/Practice sequences reserve the same 150 ms of startup silence as the
+minigames, before both the click and piano tracks. Scheduling the first click
+at beat zero races initial output rendering; keeping I/O resources valid alone
+does not ensure that the first short click reaches the output. The lead is
+tempo-converted to ticks, so the click intervals and click-to-melody interval
+do not change. Saved segment offsets exclude this silence; resuming partway
+seeks past it, and pausing during startup saves offset zero.
+
+`testExamCountInRendersEveryBeatIncludingTheFirstOnStartAndReplay` measures the
+click sampler output for 4/4, 3/4 and 6/8 at both count-in sections. It requires
+every audible attack and the correct spacing, rather than checking only MIDI
+event counts. This regression must run on the iPad simulator/device before a
+release; Windows cannot execute AVFoundation playback tests.
+
 ## API references
 
 - [MIDI stop preserves position and is separate from engine stop](https://developer.apple.com/documentation/avfaudio/avaudiosequencer/stop%28%29).

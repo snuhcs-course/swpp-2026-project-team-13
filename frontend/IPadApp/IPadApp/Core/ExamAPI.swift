@@ -10,6 +10,9 @@ import FoundationNetworking
     func contentAsset(_ asset: ContentAsset) async throws -> Data
     func saveRhythmPlay(_ record: RhythmPlayRecord) async throws -> RhythmReceipt
     func profile() async throws -> UserProfile
+    func accountActivity(month: String, page: Int) async throws -> AccountActivity
+    func aiConsent() async throws -> AIConsentState
+    func acceptAIConsent() async throws -> AIConsentState
     func usernameCheck(_ username: String) async throws -> UsernameCheck
     func questions(page: Int) async throws -> QuestionPage
     func classicalQuestions(page: Int) async throws -> QuestionPage
@@ -38,6 +41,9 @@ import FoundationNetworking
 }
 
 extension ExamAPI {
+    func accountActivity(month: String, page: Int) async throws -> AccountActivity { throw SolfegeError.unsupported("연습 기록을 지원하는 서버로 업데이트해 주세요.") }
+    func aiConsent() async throws -> AIConsentState { throw SolfegeError.unsupported("AI 답안 전송 동의를 지원하는 서버로 업데이트해 주세요.") }
+    func acceptAIConsent() async throws -> AIConsentState { throw SolfegeError.unsupported("AI 답안 전송 동의를 지원하는 서버로 업데이트해 주세요.") }
     func saveFeedbackRating(_ id: UUID, request: FeedbackRatingWrite) async throws -> FeedbackRatingState {
         throw SolfegeError.unsupported("이 연결에서는 피드백을 평가할 수 없어요.")
     }
@@ -158,6 +164,7 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
                 throw SolfegeError.server(response.statusCode, envelope, retryAfter: delay)
             } catch {
                 try Task.checkCancellation()
+                NetworkDiagnostics.record(error,request:request,trial:trial)
                 let retry = Self.retryPolicy(error, trial: trial)
                 guard retryEnabled, trial < 2, let delay = retry else { throw error }
                 try await Task.sleep(for: .seconds(delay))
@@ -185,6 +192,19 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
         return try ContractJSON.decoder().decode(T.self, from: await execute(request, limit: 2 * 1024 * 1024))
     }
     func profile() async throws -> UserProfile { try await json("me/") }
+    func aiConsent() async throws -> AIConsentState { try await json("me/ai-consent/") }
+    func acceptAIConsent() async throws -> AIConsentState {
+        struct Consent: Encodable { let version = AIConsentState.currentVersion; let accepted = true }
+        return try await json("me/ai-consent/",method:"POST",body:ContractJSON.encoder().encode(Consent()))
+    }
+    func accountActivity(month: String, page: Int) async throws -> AccountActivity {
+        var components = URLComponents(url:endpoint("me/activity/"),resolvingAgainstBaseURL:false)!
+        components.queryItems = [URLQueryItem(name:"month",value:month),URLQueryItem(name:"page",value:String(page))]
+        let bytes = try await execute(request(components.url!),limit:2*1024*1024)
+        let result = try ContractJSON.decoder().decode(AccountActivity.self,from:bytes)
+        try result.validate(month:month)
+        return result
+    }
     func login(username: String, password: String) async throws -> LoginResponse {
         let body = try JSONSerialization.data(withJSONObject: ["username": username, "password": password])
         return try await credentialResponse("auth/login/", body: body)
@@ -199,8 +219,8 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
         r.timeoutInterval = 3
         return try ContractJSON.decoder().decode(UsernameCheck.self, from: await execute(r, limit: 256 * 1024, retry: false))
     }
-    func signup(username: String, displayName: String, password: String) async throws -> LoginResponse {
-        let body = try JSONSerialization.data(withJSONObject: ["username": username, "display_name": displayName, "password": password])
+    func signup(username: String, displayName: String, password: String, ageConfirmed: Bool = false) async throws -> LoginResponse {
+        let body = try JSONSerialization.data(withJSONObject: ["username": username, "display_name": displayName, "password": password, "age_over_14":ageConfirmed])
         return try await credentialResponse("auth/signup/", body: body)
     }
     private func credentialResponse(_ path: String, body: Data) async throws -> LoginResponse {

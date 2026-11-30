@@ -1,0 +1,6 @@
+{
+  "settings": {"variant":"C","voice_category_title":null,"ai_consent_row":false},
+  "history": {"variant":"A","summary_period":"calendar_month","timezone":"Asia/Seoul"},
+  "profile": {"variant":"A","summary_period":"monday_to_sunday","rating":"current","account_settings_links":false,"encouragement_sentence":false},
+  "practice": {"variant":"B","resume_only_when_unfinished":true,"resume_slot_count":1,"compact_trailing_actions":["resume","classical"]}
+}

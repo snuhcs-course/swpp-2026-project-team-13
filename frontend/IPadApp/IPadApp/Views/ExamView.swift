@@ -43,13 +43,17 @@ struct ExamView: View {
                                     tempo: plan.tempo?.label ?? "♩ = \(Int(plan.tempoBpm.rounded()))")
             }
         } progress: {
-            SegmentProgressBar(cursor: player.cursor, onSelect: canJump ? { player.jump(to: $0) } : nil).tutorialTarget(.progress)
+            VStack(spacing:6) {
+                SegmentProgressBar(cursor: player.cursor, onSelect: canJump ? { player.jump(to: $0) } : nil).tutorialTarget(.progress)
+                Text(segmentStatus).font(.system(size:13,weight:.semibold)).foregroundStyle(SolfegeTheme.deepViolet)
+                    .frame(height:17).accessibilityIdentifier("current-writing-segment")
+            }.frame(height:60)
         } clock: {
             WritingTimer(cursor: player.cursor, plan: attempt?.playbackPlan, isPlaying: player.isPlaying).tutorialTarget(.timer)
         }
     }
     private var canJump: Bool {
-        practice && model.prepared && attempt?.status == "in_progress" && !frozen && !model.isLocked && !model.busy && !model.writingTutorialOpen
+        practice && model.prepared && attempt?.status == "in_progress" && !frozen && !model.isLocked && !model.busy && !model.writingTutorialOpen && !drawing.suppressesControls
     }
     private var drawingTools: some View {
         WritingToolsRow(erasing: drawing.erasing, penWidth: drawing.penWidth, canUndo: drawing.canUndo, canRedo: drawing.canRedo,
@@ -62,6 +66,7 @@ struct ExamView: View {
             if let template = model.template {
                 AnswerCanvas(template: template, drawing: drawing, layout: attempt?.question.sheetLayout)
                     .frame(width: width)
+                    .overlay { if let layout=attempt?.question.sheetLayout { ActiveWritingMeasures(layout:layout,range:activeMeasures) } }
                     .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.black.opacity(0.06)))
                     .shadow(color: .black.opacity(0.04), radius: 12, y: 4).tutorialTarget(.notation)
             } else {
@@ -70,7 +75,19 @@ struct ExamView: View {
             }
         }
     }
-    private var footer: some View { WritingScreenFooter(frozen: frozen) { actions } }
+    private var footer: some View { WritingScreenFooter(frozen: frozen) { actions.disabled(drawing.suppressesControls) } }
+    private var activeMeasures: ClosedRange<Int>? {
+        guard let plan=attempt?.playbackPlan, attempt?.status == "in_progress", (1...plan.steps.count).contains(player.cursor.index) else { return nil }
+        let step=plan.steps[player.cursor.index-1]
+        return step.fromMeasure...step.toMeasure
+    }
+    private var segmentStatus: String {
+        guard attempt?.status == "in_progress" else { return "" }
+        if player.cursor.index == 0 { return "스케일 듣기" }
+        guard let range=activeMeasures else { return "필기를 마치고 답안을 제출해 주세요" }
+        let label=range.lowerBound == range.upperBound ? "\(range.lowerBound)마디" : "\(range.lowerBound)–\(range.upperBound)마디"
+        return label + (player.cursor.phase == "gap" ? " · 필기 시간" : player.isPlaying ? " · 듣는 중" : " · 일시 정지")
+    }
     @ViewBuilder private var actions: some View {
         if !model.prepared {
             Button("악보 준비 재시도") { Task { await model.retryPrepare() } }.buttonStyle(SecondaryActionButton())
@@ -111,7 +128,7 @@ struct ExamView: View {
             !frozen && !model.isLocked && !model.busy && !model.writingTutorialOpen
     }
     private var nextSegmentButton: some View {
-        Button { player.skipWritingWait() } label: { Label("다음 구간", systemImage: "forward.end.fill") }
+        Button { if !drawing.suppressesControls { player.skipWritingWait() } } label: { Label("다음 구간", systemImage: "forward.end.fill") }
             .buttonStyle(SecondaryActionButton()).frame(width: 150).disabled(!nextSegmentEnabled)
             .accessibilityIdentifier("skip-writing-wait").tutorialTarget(.next)
     }

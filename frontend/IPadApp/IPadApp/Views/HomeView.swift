@@ -375,28 +375,3 @@ private struct PracticeKeyFilterView: View {
         }
     }
 }
-
-struct HistoryView: View {
-    @ObservedObject var model: AppModel
-    var body: some View {
-        ScrollView(.vertical,showsIndicators:true) { VStack(alignment: .leading, spacing: 24) {
-            SectionCaption(eyebrow: "PRACTICE HISTORY", title: "연습 기록", subtitle: "이 iPad에 저장된 연습과 제출 결과를 확인하세요.")
-            if model.history.isEmpty { ContentUnavailableView("첫 연습을 시작해 보세요", systemImage: "pencil.and.outline") }
-            ForEach(model.history) { r in
-                Button { Task { await model.open(r) } } label: {
-                    Card { HStack {
-                        VStack(alignment: .leading, spacing: 8) { Text(r.attempt.question.title).font(.headline); Text(r.attempt.createdAt, format: .dateTime.year().month().day().hour().minute()).font(.caption).foregroundStyle(.secondary)
-                            Text(r.attempt.studyMode.title).font(.caption.weight(.semibold)).foregroundStyle(SolfegeTheme.violet)
-                            if r.attempt.gradingMode == "demo" { Text("데모 연습").font(.caption).foregroundStyle(SolfegeTheme.violet) }
-                        }; Spacer()
-                        if !model.canOpenHistoryRecord(r) { Pill(text: "교체된 연습") }
-                        else if r.attempt.studyMode == .practice, r.attempt.status == "submitted" { Pill(text:r.selfAssessment?.isCompleted == true && r.practiceEdits == nil && r.selfAssessmentSave == nil ? "자기채점 완료" : "자기채점 중") }
-                        else if r.grading?.status == "completed", let score = r.grading?.score { Text("\(score)점").font(.title2.bold()).foregroundStyle(SolfegeTheme.violet) }
-                        else { Pill(text: r.attempt.status == "submitted" ? "결과 확인" : "이어서 연습") }
-                        Image(systemName: "chevron.right")
-                    } }
-                }.buttonStyle(.plain).disabled(!model.canOpenHistoryRecord(r))
-            }
-        }.padding(32).frame(maxWidth: 1100).frame(maxWidth: .infinity) }
-    }
-}

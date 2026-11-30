@@ -73,7 +73,9 @@ import SwiftUI
         self.stageMode = stageMode
         self.connection = connection
         do {
-            if let connection, !connection.demo { contentProvider = try TrainingContentProvider(connection:connection) }
+            if stageMode, InstalledMinigames.available, connection?.demo != true {
+                try installCatalog(InstalledMinigames.data("rhythm-puzzle-v4.json"),ink:InstalledMinigames.data("rhythm-engraving-v4.json"),legacy:[])
+            } else if let connection, !connection.demo { contentProvider = try TrainingContentProvider(connection:connection) }
             else {
                 let data = try DemoContent.data("rhythm-puzzle-v4")
                 let ink = try DemoContent.data("rhythm-engraving-v4")

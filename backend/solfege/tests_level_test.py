@@ -41,6 +41,9 @@ class LevelTestTests(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(username=f"placement-{uuid.uuid4().hex[:8]}")
         self.client = APIClient(); self.client.force_authenticate(self.user)
+        from .ai_consent import VERSION
+        response=self.client.post('/api/v1/me/ai-consent/',{'version':VERSION,'accepted':True},format='json')
+        self.assertEqual(response.status_code,200,response.data)
 
     def state(self):
         response = self.client.get("/api/v1/exam/level-test/")

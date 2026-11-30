@@ -13,7 +13,9 @@ struct ContentView: View {
         }
         .tint(SolfegeTheme.violet).preferredColorScheme(.light)
         .environment(\.tutorialScope, model.rhythmConnection?.scope)
+        .environment(\.writingExampleLayout, model.session?.attempt.question.sheetLayout)
         .task { await model.connect() }
+        .sheet(isPresented:$model.showingAIConsent,onDismiss:model.cancelAIConsent) { AISharingConsentView(model:model) }
         .alert("확인이 필요해요", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) { Button("확인") { model.error = nil } } message: { Text(model.error ?? "") }
         .confirmationDialog("서버 로그아웃을 확인하지 못했어요", isPresented: $model.logoutNeedsConfirmation, titleVisibility: .visible) {
             Button("서버 로그아웃 재시도") { Task { await model.logout() } }
@@ -32,8 +34,8 @@ struct ContentView: View {
         }
     }
     @ViewBuilder private var busyOverlay: some View {
-        if model.busy || (model.authenticating && model.connected) {
-            ZStack { Color.black.opacity(0.12).ignoresSafeArea(); VStack(spacing: 14) { ProgressView(); Text(model.busyText).font(.subheadline) }.padding(28).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20)) }
+        if model.busy || model.checkingAIConsent || (model.authenticating && model.connected) {
+            LoadingStatusOverlay(message:model.checkingAIConsent ? "AI 채점 안내를 확인하는 중" : model.busyText)
         }
     }
     private var mainInterface: some View {
@@ -52,6 +54,7 @@ struct ContentView: View {
                 case .exam: ExamView(model: model, drawing: model.drawing, player: model.player)
                 case .result: ResultView(model: model)
                 case .history: HistoryView(model: model)
+                case .profile: AccountProfileView(model:model)
                 case .settings: SettingsView(model: model)
                 case .minigames: DrillStairsView(connection:model.rhythmConnection,back:{ model.navigate(.main) }).id(model.rhythmConnection?.identity ?? "disconnected")
                 case .classical: ClassicalExamLibraryView(model:model)
@@ -75,7 +78,7 @@ struct ContentView: View {
             // Both result views own their header. A second navigation bar creates
             // another Home button and leaves an empty toolbar above the content.
             // A selected composer shows the shared question bank, which has its own header too.
-            .toolbar([.main,.home,.practiceLevels,.practiceQuestions,.recommendingExam,.examSelection,.levelTest,.minigames,.result].contains(model.screen) || (model.screen == .classical && model.selectedComposer != nil) ? .hidden : .automatic, for: .navigationBar)
+            .toolbar([.main,.home,.practiceLevels,.practiceQuestions,.recommendingExam,.examSelection,.levelTest,.minigames,.result,.history,.profile,.settings].contains(model.screen) || (model.screen == .classical && model.selectedComposer != nil) ? .hidden : .automatic, for: .navigationBar)
             .toolbarBackground(SolfegeTheme.background, for: .navigationBar)
             .overlay { if model.screen != .recommendingExam { busyOverlay } }
         }

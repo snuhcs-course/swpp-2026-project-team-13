@@ -23,6 +23,9 @@ class ExamRatingTests(TestCase):
 
     def setUp(self):
         self.client=APIClient(); self.client.force_authenticate(self.user)
+        from .ai_consent import VERSION
+        response=self.client.post('/api/v1/me/ai-consent/',{'version':VERSION,'accepted':True},format='json')
+        self.assertEqual(response.status_code,200,response.data)
 
     def create(self, question=None, mode="exam", key=None):
         if question is None:

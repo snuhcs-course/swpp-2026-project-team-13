@@ -19,7 +19,7 @@ import AudioToolbox
     var onCursor: ((PlaybackCursor) throws -> Void)?
     var onError: ((Error) -> Void)?
     var voiceId = "grand-piano"
-    private let audioGraph = PianoAudioGraph()
+    private let audioGraph: PianoAudioGraph
     private var engine: AVAudioEngine { audioGraph.engine }
     private var sampler: AVAudioUnitSampler { audioGraph.piano }
     private var metronome: AVAudioUnitSampler { audioGraph.click }
@@ -30,6 +30,7 @@ import AudioToolbox
         var piano: [MusicEvent]; var clicks: [MusicEvent]; var ticks: Int
     }
     private var preparedAudio: [Int:SegmentAudio] = [:]
+    private var audioLeadTicks = 0
     private(set) var sequenceCreationCount = 0
     var loadedSegmentIndex: Int? { loadedIndex }
     private var main: MusicScore?
@@ -52,6 +53,8 @@ import AudioToolbox
     private var outputGain: Float = 1
     private var noteVelocity = 80
     var canSkipWritingWait: Bool { prepared && isPlaying && cursor.canSkipForward }
+
+    init(graph: PianoAudioGraph = PianoAudioGraph()) { audioGraph = graph }
 
     func skipWritingWait() {
         guard prepared, isPlaying else { return }
@@ -110,6 +113,9 @@ import AudioToolbox
             clickURL = url
         }
         self.main = main; self.scale = scale; self.plan = plan
+        // As in the minigames, reserve output startup time before the first
+        // MIDI event. A click at beat zero can be lost while I/O starts.
+        audioLeadTicks = MelodyTimeline.ticks(milliseconds: MelodyTimeline.audioLeadMilliseconds, bpm: plan.tempoBpm)
         scaleKey = scale.keySignature; scaleStartedAt = nil
         scaleDuration = Double(scale.totalTicks)/480*60/Double(plan.tempoBpm)
         preparedAudio = [:]
@@ -151,12 +157,15 @@ import AudioToolbox
         let through = index == 0 ? plan.scale.toMeasure : plan.steps[index-1].toMeasure
         let events = try score.segment(from:from,through:through)
         let ticks = (through-from+1)*score.ticksPerMeasure
-        guard let count = countIn(index:index) else { return SegmentAudio(piano:events,clicks:[],ticks:ticks) }
-        let piano = events.map { MusicEvent(midi:$0.midi,onset:$0.onset+count.totalTicks,duration:$0.duration) }
-        let clicks = (0..<(count.measures*count.beatsPerMeasure)).map {
-            MusicEvent(midi:60,onset:$0*count.ticksPerBeat,duration:min(40,count.ticksPerBeat))
-        }
-        return SegmentAudio(piano:piano,clicks:clicks,ticks:ticks+count.totalTicks)
+        let count = countIn(index:index)
+        let prefix = count?.totalTicks ?? 0
+        let piano = events.map { MusicEvent(midi:$0.midi,onset:$0.onset+prefix+audioLeadTicks,duration:$0.duration) }
+        let clicks = count.map { count in
+            (0..<(count.measures*count.beatsPerMeasure)).map {
+                MusicEvent(midi:60,onset:$0*count.ticksPerBeat+audioLeadTicks,duration:min(40,count.ticksPerBeat))
+            }
+        } ?? []
+        return SegmentAudio(piano:piano,clicks:clicks,ticks:ticks+prefix+audioLeadTicks)
     }
     private func sequence(index: Int) throws -> PianoSequenceTransport {
         if loadedIndex == index, let transport { return transport }
@@ -231,18 +240,22 @@ import AudioToolbox
                         let countSeconds = Double(countTicks) / 480 * 60 / Double(plan.tempoBpm)
                         // A segment paused part-way continues from where it stopped.
                         let offset = min(seconds, Double(cursor.segmentOffsetMs ?? 0) / 1000)
-                        audio.prepareToPlay(beats:0,seconds:offset)
+                        let leadSeconds = Double(audioLeadTicks) / 480 * 60 / Double(plan.tempoBpm)
+                        let startDelay = offset > 0 ? 0 : leadSeconds
+                        // Saved offsets describe music, excluding startup silence.
+                        // A genuine resume seeks past the lead, without adding it again.
+                        audio.prepareToPlay(seconds:offset > 0 ? offset+leadSeconds : 0)
                         let section = index == 0 ? "스케일 제시" : "\(index) / 11 · \(plan.steps[index-1].fromMeasure)–\(plan.steps[index-1].toMeasure)마디"
                         message = offset < countSeconds ? count.map { "예비박 · \($0.beatsPerMeasure)/\($0.beatUnit) · \($0.beatsPerMeasure)박" } ?? section : section
                         try audio.start()
                         let began = ProcessInfo.processInfo.systemUptime
-                        segmentAnchor = (began, offset)
-                        if index == 0 { scaleStartedAt = Date().addingTimeInterval(-offset) }
+                        segmentAnchor = (began+startDelay, offset)
+                        if index == 0 { scaleStartedAt = Date().addingTimeInterval(startDelay-offset) }
                         if countTicks > 0, offset < countSeconds {
-                            try await Task.sleep(for:.seconds(countSeconds - offset))
+                            try await Task.sleep(for:.seconds(countSeconds-offset+startDelay))
                             message = section
                         }
-                        let remaining = max(0,seconds-offset-(ProcessInfo.processInfo.systemUptime-began))
+                        let remaining = max(0,seconds-offset+startDelay-(ProcessInfo.processInfo.systemUptime-began))
                         if remaining > 0 { try await Task.sleep(for:.seconds(remaining)) }
                         audio.stop(); segmentAnchor = nil; cursor.segmentOffsetMs = nil
                         if index == 0 { scaleStartedAt = nil }

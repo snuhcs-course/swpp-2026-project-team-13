@@ -11,6 +11,8 @@ struct SignupView: View {
     @State private var confirmation = ""
     @State private var showPassword = false
     @State private var passwordWasCleared = false
+    @State private var ageConfirmed = false
+    @State private var document: ServiceDocument?
     // How many fields after the username are open. It only grows, so corrections never collapse the form.
     @State private var revealed = 0
     // The keyboard's next key was pressed before the username check finished.
@@ -26,7 +28,7 @@ struct SignupView: View {
     }
     private var isReady: Bool {
         SignupRules.usernameIsValid(username) && usernameStatus != .taken && SignupRules.displayNameIsValid(displayName)
-            && SignupRules.passwordMeetsPolicy(password) && password == confirmation
+            && SignupRules.passwordMeetsPolicy(password) && password == confirmation && ageConfirmed
     }
 
     var body: some View {
@@ -89,6 +91,7 @@ struct SignupView: View {
         .onChange(of: password) { model.clearSignupError("password"); passwordWasCleared = false }
         .onChange(of: model.signupFieldErrors) { _, errors in if errors.contains(where: { $0.field == "username" }) { focus = .username } }
         .onDisappear { password = ""; confirmation = "" }
+        .sheet(item:$document) { PolicyInformationView(document:$0) }
     }
 
     private var title: String {
@@ -153,6 +156,15 @@ struct SignupView: View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let wait = max(0, Int(ceil(model.signupRetryUntil?.timeIntervalSince(context.date) ?? 0)))
             VStack(spacing: 8) {
+                Button { ageConfirmed.toggle() } label: {
+                    HStack(spacing:9) { Image(systemName:ageConfirmed ? "checkmark.square.fill" : "square"); Text("만 14세 이상입니다"); Spacer() }
+                        .font(.system(size:14)).frame(minHeight:44).contentShape(Rectangle())
+                }.buttonStyle(.plain).disabled(model.authenticating).accessibilityIdentifier("signup-age-confirmed")
+                    .accessibilityValue(ageConfirmed ? "확인함" : "확인 안 함")
+                HStack(spacing:18) {
+                    Button("이용약관") { document = .terms }
+                    Button("개인정보처리방침") { document = .privacy }
+                }.font(.system(size:12)).padding(.bottom,8)
                 Button(action: submit) {
                     HStack(spacing: 8) {
                         if model.authenticating { ProgressView() }
@@ -193,6 +205,6 @@ struct SignupView: View {
         guard !model.authenticating, isReady, (model.signupRetryUntil ?? .distantPast) <= Date() else { return }
         // Clear the view state immediately; retain the password only for this request.
         let submittedPassword = password; password = ""; confirmation = ""; focus = nil; showPassword = false; passwordWasCleared = true
-        Task { await model.signup(username: username, displayName: displayName, password: submittedPassword) }
+        Task { await model.signup(username: username, displayName: displayName, password: submittedPassword,ageConfirmed:ageConfirmed) }
     }
 }
