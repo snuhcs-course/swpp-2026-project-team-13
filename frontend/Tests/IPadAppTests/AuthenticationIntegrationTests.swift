@@ -310,7 +310,10 @@ final class AuthenticationAppProtocol: URLProtocol {
                 let accepted=AIConsentState(version:AIConsentState.currentVersion,accepted:true,acceptedAt:Date())
                 request.respond(200,data:try! ContractJSON.encoder().encode(accepted)); return true
             }
-            guard request.request.url!.path.hasSuffix("questions/recommended/") else { return false }
+            if request.request.url!.path.hasSuffix("exam/level-test/") {
+                request.respond(200,data:try! ContractJSON.encoder().encode(LevelTestState.notApplicable)); return true
+            }
+            guard request.request.url!.path.hasSuffix("exam/recommendations/") else { return false }
             recommendationRequested = true
             request.respond(404, data: fixture.failure("RECOMMENDATION_UNAVAILABLE")); return true
         }
