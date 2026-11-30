@@ -162,7 +162,7 @@ jobs:
       - name: Build unsigned iPad app for Windows installation
         if: github.event_name == 'push'
         run: >-
-          xcodebuild -project frontend/IPadApp/IPadApp.xcodeproj
+          xcodebuild -quiet -project frontend/IPadApp/IPadApp.xcodeproj
           -scheme IPadApp -configuration Debug -sdk iphoneos
           -destination 'generic/platform=iOS'
           -derivedDataPath build/Device
@@ -198,7 +198,7 @@ jobs:
           build/check-audio frontend/IPadApp/IPadApp/Resources
       - name: Build iPad app for simulator
         run: >-
-          xcodebuild -project frontend/IPadApp/IPadApp.xcodeproj
+          xcodebuild -quiet -project frontend/IPadApp/IPadApp.xcodeproj
           -scheme IPadApp -configuration Debug
           -destination 'generic/platform=iOS Simulator'
           -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
@@ -207,7 +207,7 @@ jobs:
         run: |
           SIM_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for group in d["devices"].values() for x in group if x["name"].startswith("iPad")))')
           set -o pipefail
-          xcodebuild -project frontend/IPadApp/IPadApp.xcodeproj -scheme IPadApp -configuration Debug -destination "platform=iOS Simulator,id=$SIM_ID" -derivedDataPath build/DerivedData -resultBundlePath build/Comparison.xcresult CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -only-testing:IPadAppTests/IntegrationTests/testDemoReferenceAssetRoutesReturnPinnedPNGWithOrWithoutSlash -only-testing:IPadAppTests/IntegrationTests/testReferenceImagesAndCompactAnswerRenderTogether -only-testing:IPadAppTests/IntegrationTests/testVoiceSelectionPersistsAndCanPrepareNextProblem -only-testing:IPadAppTests/IntegrationTests/testRealAppFlowPrepareStartSubmitAndRestoreResult -only-testing:IPadAppTests/AuthenticationIntegrationTests -only-testing:IPadAppTests/SignupIntegrationTests -only-testing:IPadAppTests/AccountDeletionIntegrationTests -only-testing:IPadAppTests/MelodyRunIntegrationTests -only-testing:IPadAppTests/ClassicalIntegrationTests -only-testing:IPadAppTests/PracticeLibraryIntegrationTests -only-testing:IPadAppTests/ExamControlsIntegrationTests -only-testing:IPadAppTests/PracticeIntegrationTests -only-testing:IPadAppTests/PracticePlaybackIntegrationTests -only-testing:IPadAppTests/AudioLifecycleIntegrationTests -only-testing:IPadAppTests/RhythmPuzzleIntegrationTests -only-testing:IPadAppTests/MainHomeIntegrationTests -only-testing:IPadAppTests/DrillStairsIntegrationTests -only-testing:IPadAppTests/EchoDragonIntegrationTests -only-testing:IPadAppTests/EchoIntervalStageIntegrationTests -only-testing:IPadAppTests/TutorialOverlayIntegrationTests -only-testing:IPadAppTests/TutorialOfflineIntegrationTests -only-testing:IPadAppTests/ExamRatingIntegrationTests -only-testing:IPadAppTests/FeedbackRatingIntegrationTests -only-testing:IPadAppTests/DailyTrainingIntegrationTests -only-testing:IPadAppTests/BetaReadinessIntegrationTests test 2>&1 | tee build/ipad-tests.log
+          xcodebuild -quiet -project frontend/IPadApp/IPadApp.xcodeproj -scheme IPadApp -configuration Debug -destination "platform=iOS Simulator,id=$SIM_ID" -derivedDataPath build/DerivedData -resultBundlePath build/Comparison.xcresult CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -only-testing:IPadAppTests/IntegrationTests/testDemoReferenceAssetRoutesReturnPinnedPNGWithOrWithoutSlash -only-testing:IPadAppTests/IntegrationTests/testReferenceImagesAndCompactAnswerRenderTogether -only-testing:IPadAppTests/IntegrationTests/testVoiceSelectionPersistsAndCanPrepareNextProblem -only-testing:IPadAppTests/IntegrationTests/testRealAppFlowPrepareStartSubmitAndRestoreResult -only-testing:IPadAppTests/AuthenticationIntegrationTests -only-testing:IPadAppTests/SignupIntegrationTests -only-testing:IPadAppTests/AccountDeletionIntegrationTests -only-testing:IPadAppTests/MelodyRunIntegrationTests -only-testing:IPadAppTests/ClassicalIntegrationTests -only-testing:IPadAppTests/PracticeLibraryIntegrationTests -only-testing:IPadAppTests/ExamControlsIntegrationTests -only-testing:IPadAppTests/PracticeIntegrationTests -only-testing:IPadAppTests/PracticePlaybackIntegrationTests -only-testing:IPadAppTests/AudioLifecycleIntegrationTests -only-testing:IPadAppTests/RhythmPuzzleIntegrationTests -only-testing:IPadAppTests/MainHomeIntegrationTests -only-testing:IPadAppTests/DrillStairsIntegrationTests -only-testing:IPadAppTests/EchoDragonIntegrationTests -only-testing:IPadAppTests/EchoIntervalStageIntegrationTests -only-testing:IPadAppTests/TutorialOverlayIntegrationTests -only-testing:IPadAppTests/TutorialOfflineIntegrationTests -only-testing:IPadAppTests/ExamRatingIntegrationTests -only-testing:IPadAppTests/FeedbackRatingIntegrationTests -only-testing:IPadAppTests/DailyTrainingIntegrationTests -only-testing:IPadAppTests/BetaReadinessIntegrationTests test 2>&1 | tee build/ipad-tests.log
       - name: Print simulator failure diagnostics
         if: failure() && hashFiles('build/Comparison.xcresult/Info.plist') != ''
         run: |
@@ -233,4 +233,4 @@ jobs:
       - name: Test online catalogs and small demo in an actual slim simulator bundle
         run: |
           SIM_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for group in d["devices"].values() for x in group if x["name"].startswith("iPad")))')
-          xcodebuild -project frontend/IPadApp/IPadApp.xcodeproj -scheme IPadApp -configuration Debug -destination "platform=iOS Simulator,id=$SIM_ID" -derivedDataPath build/OnlineContent SORI_FULL_DEMO=NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -only-testing:IPadAppTests/OnlineContentIntegrationTests -only-testing:IPadAppTests/BetaReadinessIntegrationTests/testFixedStagesAndTheirScoresPrepareWithoutNetworkRequests -only-testing:IPadAppTests/TutorialOfflineIntegrationTests test
+          xcodebuild -quiet -project frontend/IPadApp/IPadApp.xcodeproj -scheme IPadApp -configuration Debug -destination "platform=iOS Simulator,id=$SIM_ID" -derivedDataPath build/OnlineContent SORI_FULL_DEMO=NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -only-testing:IPadAppTests/OnlineContentIntegrationTests -only-testing:IPadAppTests/BetaReadinessIntegrationTests/testFixedStagesAndTheirScoresPrepareWithoutNetworkRequests -only-testing:IPadAppTests/TutorialOfflineIntegrationTests test
