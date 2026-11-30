@@ -304,11 +304,18 @@ final class AuthenticationAppProtocol: URLProtocol {
     func testFailedRecommendationReturnsHomeWithTheServerMessage() async throws {
         let fixture = try AuthenticationFixture(); defer { fixture.cleanup() }
         let model = fixture.model(); await model.connect()
+        var recommendationRequested = false
         fixture.held = { request in
+            if request.request.url!.path.hasSuffix("me/ai-consent/") {
+                let accepted=AIConsentState(version:AIConsentState.currentVersion,accepted:true,acceptedAt:Date())
+                request.respond(200,data:try! ContractJSON.encoder().encode(accepted)); return true
+            }
             guard request.request.url!.path.hasSuffix("questions/recommended/") else { return false }
+            recommendationRequested = true
             request.respond(404, data: fixture.failure("RECOMMENDATION_UNAVAILABLE")); return true
         }
         await model.startRecommendedExam()
+        XCTAssertTrue(recommendationRequested,"This regression must reach recommendation after an existing consent receipt")
         XCTAssertEqual(model.screen, .main); XCTAssertNotNil(model.error); XCTAssertFalse(model.busy)
     }
 

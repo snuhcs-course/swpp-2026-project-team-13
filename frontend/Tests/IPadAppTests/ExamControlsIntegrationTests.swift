@@ -193,17 +193,17 @@ import AVFoundation
         model.player.restore(PlaybackCursor(index:1,phase:"segment"))
         XCTAssertEqual(model.player.cursor.progressIndex,1)
     }
-    func testDemoToggleAppliesImmediatelyAndPersistsAcrossTabsAndAppModels() async throws {
+    func testExplicitDevelopmentDemoTogglePersistsAcrossTabsAndAppModels() async throws {
         let defaults = UserDefaults.standard
         let saved = defaults.object(forKey:"sori.demo")
         defer { if let saved { defaults.set(saved,forKey:"sori.demo") } else { defaults.removeObject(forKey:"sori.demo") } }
-        let model = AppModel(demoScope:demoScope); model.demo = false; model.screen = .settings
+        let model = AppModel(demoScope:demoScope,developmentTools:true); model.demo = false; model.screen = .settings
         await model.setDemoMode(true)
         XCTAssertNil(model.error); XCTAssertTrue(model.connected); XCTAssertTrue(model.demo)
         XCTAssertEqual(model.screen,.settings)
         model.navigate(.home); model.navigate(.settings)
         XCTAssertTrue(model.demo); XCTAssertTrue(defaults.bool(forKey:"sori.demo"))
-        let restored = AppModel(demoScope:demoScope); XCTAssertTrue(restored.demo)
+        let restored = AppModel(demoScope:demoScope,developmentTools:true); XCTAssertTrue(restored.demo)
         await restored.connect()
         await restored.startRecommendedExam(); await restored.chooseExam(try XCTUnwrap(restored.examOffer?.choices.first { $0.category == "matched" && $0.questionId != nil })); await restored.begin()
         XCTAssertNil(restored.error); XCTAssertEqual(restored.session?.attempt.gradingMode,"demo")
@@ -212,7 +212,7 @@ import AVFoundation
         // not leave the old demo API active under a live-mode setting.
         model.server = "invalid-server"; await model.setDemoMode(false)
         XCTAssertFalse(model.demo); XCTAssertFalse(model.connected)
-        XCTAssertFalse(defaults.bool(forKey:"sori.demo")); XCTAssertFalse(AppModel(demoScope:demoScope).demo)
+        XCTAssertFalse(defaults.bool(forKey:"sori.demo")); XCTAssertFalse(AppModel(demoScope:demoScope,developmentTools:true).demo)
     }
     func testCompactSheetExportsSecondSystemStrokesAtCanonicalCoordinates() async throws {
         let api = try DemoExamAPI(outcome:"completed",storageScope:demoScope)

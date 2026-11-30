@@ -438,26 +438,29 @@ import XCTest
         let saved = (defaults.object(forKey: "sori.accountUsed"), defaults.object(forKey: "sori.server"))
         defer { defaults.set(saved.0, forKey: "sori.accountUsed"); defaults.set(saved.1, forKey: "sori.server") }
         defaults.removeObject(forKey: "sori.accountUsed"); defaults.set(fixture.base, forKey: "sori.server")
-        XCTAssertTrue(AppModel().showingSignup)
+        XCTAssertTrue(AppModel(developmentTools:true).showingSignup)
         // A build older than the flag still has its token and must not look like a first visit.
         try TokenVault.save("older-build-token", server: fixture.base)
-        XCTAssertFalse(AppModel().showingSignup)
+        XCTAssertFalse(AppModel(developmentTools:true).showingSignup)
         try TokenVault.delete(server: fixture.base)
         let model = fixture.model(); model.openSignup()
         await signup(model)
         XCTAssertFalse(model.showingSignup)
         try TokenVault.delete(server: fixture.base)
-        XCTAssertFalse(AppModel().showingSignup)
+        XCTAssertFalse(AppModel(developmentTools:true).showingSignup)
     }
 
-    func testFreshInstallWithAConfiguredServerStartsOutsideTheDemo() throws {
+    func testDistributionIgnoresAnEarlierSavedDemoChoice() throws {
         let defaults = UserDefaults.standard
-        let saved = defaults.object(forKey: "sori.demo")
-        defer { defaults.set(saved, forKey: "sori.demo") }
+        let saved = (defaults.object(forKey:"sori.demo"),defaults.object(forKey:"sori.server"))
+        defer { defaults.set(saved.0,forKey:"sori.demo"); defaults.set(saved.1,forKey:"sori.server") }
         defaults.removeObject(forKey: "sori.demo")
-        XCTAssertFalse(AppModel().demo)
+        XCTAssertFalse(AppModel(developmentTools:false).demo)
         defaults.set(true, forKey: "sori.demo")
-        XCTAssertTrue(AppModel().demo, "an existing choice is kept")
+        defaults.set("http://localhost:8000/api/v1/",forKey:"sori.server")
+        let installed=AppModel(developmentTools:false)
+        XCTAssertFalse(installed.demo,"Distribution always uses the online service")
+        XCTAssertEqual(installed.server,DeploymentConfiguration.productionAPI)
     }
 
     func testLongAdminDisplayNameIsAccepted() async throws {

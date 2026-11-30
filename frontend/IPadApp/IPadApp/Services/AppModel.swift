@@ -141,11 +141,11 @@ import PencilKit
         submittedImage != nil && (correctScoreImage != nil || (demo && session.map { PracticeReferenceAssets.reference(for:$0.attempt.question) != nil } == true) || (session?.attempt.question.correctScore == nil && mainScore != nil))
     }
 
-    init(httpSession: URLSession? = nil, demoScope: String? = nil) {
+    init(httpSession: URLSession? = nil, demoScope: String? = nil, developmentTools: Bool? = nil) {
         self.httpSession = httpSession; self.demoScope = demoScope
         let d = UserDefaults.standard
         let connection = DeploymentConfiguration.initialConnection(savedServer:d.string(forKey:"sori.server"),
-            savedDemo:d.object(forKey:"sori.demo") as? Bool, development:DeploymentConfiguration.developmentToolsEnabled,
+            savedDemo:d.object(forKey:"sori.demo") as? Bool, development:developmentTools ?? DeploymentConfiguration.developmentToolsEnabled,
             configured:Bundle.main.object(forInfoDictionaryKey:"APIBaseURL") as? String ?? "")
         demo = connection.demo
         let savedServer = connection.server
