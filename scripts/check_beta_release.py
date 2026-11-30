@@ -24,6 +24,9 @@ def check(app=None):
         if not str(info.get(name+'_url','')).startswith('https://'): errors.append(name+' 공개 HTTPS URL이 필요합니다.')
         body=(ROOT/'backend/policies'/(name+'.txt')).read_text(encoding='utf-8')
         if '[입력 필요]' in body or len(body.strip())<100: errors.append(name+' 문서가 아직 초안입니다.')
+        resource='privacy-policy-ko-v1.txt' if name=='privacy' else 'terms-of-use-ko-v1.txt'
+        if (RES/resource).read_text(encoding='utf-8') != body: errors.append(name+' 앱 문서와 서버 문서가 다릅니다.')
+        if app and not (Path(app)/resource).is_file(): errors.append(name+' 문서가 앱에 포함되지 않았습니다.')
     privacy=plistlib.loads((ROOT/'frontend/IPadApp/IPadApp/PrivacyInfo.xcprivacy').read_bytes())
     reasons={r['NSPrivacyAccessedAPIType']:r['NSPrivacyAccessedAPITypeReasons'] for r in privacy['NSPrivacyAccessedAPITypes']}
     for name in ('UserDefaults','SystemBootTime','FileTimestamp'):

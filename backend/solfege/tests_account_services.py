@@ -146,14 +146,16 @@ class BetaRetentionTests(AccountFixture):
         self.assertTrue(get_user_model().objects.filter(pk=self.user.pk).exists())
 
     def test_preview_is_read_only_and_due_purge_preserves_admin_and_question_content(self):
-        from .retention import DELETE_AFTER, purge_beta_accounts
+        from .retention import BETA_END, DELETE_AFTER, purge_beta_accounts
         a,answer=self.attempt(); self.grade(a,answer,DELETE_AFTER)
         admin=get_user_model().objects.create_user(username='beta-operator',is_staff=True)
+        later=get_user_model().objects.create_user(username='later-release-learner',date_joined=BETA_END+timedelta(days=1))
         with patch('solfege.retention.policy_ready',return_value=True):
             preview=purge_beta_accounts(now=DELETE_AFTER)
             self.assertEqual(preview['count'],2); self.assertEqual(preview['deleted'],0)
             result=purge_beta_accounts(dry_run=False,now=DELETE_AFTER)
         self.assertEqual(result['deleted'],2)
         self.assertTrue(get_user_model().objects.filter(pk=admin.pk).exists())
+        self.assertTrue(get_user_model().objects.filter(pk=later.pk).exists())
         self.assertTrue(QuestionVersion.objects.filter(pk=self.version.pk).exists())
         self.assertFalse(Answer.objects.exists()); self.assertFalse(GradingJob.objects.exists())

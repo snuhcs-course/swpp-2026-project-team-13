@@ -22,6 +22,7 @@ RUNTIME = {
     'grading-queued.json', 'grading-processing.json', 'grading-completed.json',
     'grading-failed.json', 'grading-needs-review.json',
     'service-information.json', 'content-attribution-v1.txt',
+    'privacy-policy-ko-v1.txt', 'terms-of-use-ko-v1.txt',
 }
 
 def allowed_files(resources=RESOURCES):

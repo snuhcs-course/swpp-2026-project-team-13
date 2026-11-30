@@ -106,11 +106,12 @@ struct PolicyInformationView: View {
                             Link(email,destination:url).font(.headline)
                         } else { ContentUnavailableView("문의처를 준비하고 있어요",systemImage:"envelope") }
                     } else if let info, info.policiesReady {
-                        Text(info.operatorName).font(.headline)
-                        Text("시행일 · \(info.effectiveDate)").font(.subheadline).foregroundStyle(.secondary)
-                        Link(destination:document == .privacy ? info.privacyUrl : info.termsUrl) {
-                            Label("\(document.title) 열기",systemImage:"arrow.up.right.square")
-                        }.buttonStyle(PrimaryButton())
+                        let name=document == .privacy ? "privacy-policy-ko-v1" : "terms-of-use-ko-v1"
+                        if let data=try? Bundled.data(name,ext:"txt"), let text=String(data:data,encoding:.utf8) {
+                            Text(text).font(.system(size:15)).lineSpacing(6).textSelection(.enabled)
+                        }
+                        Link("웹에서 보기",destination:document == .privacy ? info.privacyUrl : info.termsUrl)
+                            .font(.subheadline)
                     } else { ContentUnavailableView("문서를 준비하고 있어요",systemImage:"doc.text") }
                 }.padding(28).frame(maxWidth:760).frame(maxWidth:.infinity)
             }.navigationTitle(document.title).navigationBarTitleDisplayMode(.inline)

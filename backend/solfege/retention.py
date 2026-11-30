@@ -28,8 +28,9 @@ def purge_beta_accounts(*, dry_run=True, now=None):
     if now < DELETE_AFTER:
         return {'due':False,'count':0,'deleted':0,'policy_ready':policy_ready()}
     ready=policy_ready()
-    # Staff/admin accounts operate the server, and are not tester learning data.
-    users=get_user_model().objects.filter(is_staff=False,is_superuser=False)
+    # Expire this beta's accounts, never users enrolled in a later release.
+    # Staff/admin accounts operate the server, rather than participating as testers.
+    users=get_user_model().objects.filter(is_staff=False,is_superuser=False,date_joined__lt=BETA_END)
     count=users.count()
     if dry_run or not ready:
         return {'due':True,'count':count,'deleted':0,'policy_ready':ready}

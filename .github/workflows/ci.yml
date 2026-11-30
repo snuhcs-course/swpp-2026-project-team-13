@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   # Diagnostic branches run the real production audio paths repeatedly before
   # the full release suite. PRs and main always retain all normal checks.
@@ -86,6 +90,8 @@ jobs:
       - run: python manage.py check
       - run: python manage.py migrate --noinput
       - run: python manage.py makemigrations --check --dry-run
+      - name: Test beta consent, activity and policy contracts first
+        run: python manage.py test solfege.tests_account_services solfege.tests_public_policy --noinput
       - run: python ../scripts/test_content.py
       - run: python ../scripts/test_installed_minigames.py
       - name: Verify online content integrity, tiny demo and device bundle policy

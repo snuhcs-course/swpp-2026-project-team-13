@@ -46,6 +46,11 @@ are enabled with `policies_ready=true`. Public, login-free URLs are
 `/legal/privacy/` and `/legal/terms/`. They become reachable when this backend is
 deployed; the setting does not deploy or upload anything automatically.
 `python scripts/check_beta_release.py` checks metadata and actual bundle contents.
+Matching small text copies are included in the app, so Settings and the consent
+sheet can display the policy without a network request. Keep
+`privacy-policy-ko-v1.txt` / `terms-of-use-ko-v1.txt` in Resources equal to the
+server texts; the release check rejects drift. Automatic beta expiry excludes
+accounts enrolled after this beta ended and preserves staff/admin accounts.
 
 ## Build and TestFlight
 
