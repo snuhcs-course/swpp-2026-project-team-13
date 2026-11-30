@@ -39,7 +39,8 @@ struct DailyTrainingView: View {
                 model.daily.pendingGame = nil; model.daily.presentedGame = pending
             }
         }
-        .fullScreenCover(item: $model.daily.presentedGame) { item in game(item) }
+        .fullScreenCover(item: $model.daily.presentedGame) { item in game(item)
+            .onAppear { if item.kind.isMinigame { Telemetry.feature(.minigameStart, ["game": item.kind.rawValue, "source": "daily"]) } } }
     }
 
     private func hero(ring: CGFloat) -> some View {
