@@ -14,6 +14,9 @@ import SwiftUI
     private var catalogHash = ""
     private var fixedStageBpm: Double?
     private let stageMode: Bool
+    private let connection: RhythmConnection?
+    // What Daily Training may draw from; loaded with the stairs' course before a Daily set starts.
+    @Published private(set) var dailyPool: DailyMinigamePool?
     private var stagedSources: [String:MelodySource] = [:]
     private var setId = UUID()
     private var records: [MemoryPlayRecord] = []
@@ -111,7 +114,7 @@ import SwiftUI
     }
 
     init(connection: RhythmConnection? = nil, stageMode: Bool = false) {
-        self.stageMode = stageMode
+        self.stageMode = stageMode; self.connection = connection
         do {
             if let connection, !connection.demo { contentProvider = try TrainingContentProvider(connection:connection) }
             else { try installCatalog(DemoContent.data("memory-run-v3"),groove:DemoContent.data("memory-groove-v2")) }
@@ -225,7 +228,7 @@ import SwiftUI
         let candidates = questions.filter { $0.id != selection }
         if let next = (candidates.isEmpty ? questions : candidates).randomElement() { selection = next.id }
     }
-    func newSet() {
+    func newSet(excludingSources excluded: Set<String> = []) {
         fixedStageBpm = nil
         guard let catalog, !working, !advancing else { return }
         do {
@@ -233,15 +236,23 @@ import SwiftUI
             var rng = SystemRandomNumberGenerator()
             let heard = records.filter { $0.listenStarts > 0 }
             setExcerpts = try catalog.makeSet(level:difficulty,mode:settings.mode,
-                recentSourceIds:heard.suffix(20).map(\.sourceId),recentFingerprints:Set(heard.suffix(40).map(\.fingerprint)),using:&rng)
+                recentSourceIds:heard.suffix(20).map(\.sourceId),recentFingerprints:Set(heard.suffix(40).map(\.fingerprint)),excludedSourceIds:excluded,using:&rng)
             setIndex = 0; setScores = Array(repeating:nil,count:setExcerpts.count); setId = UUID()
             queueStart()
         } catch { self.error = error.localizedDescription }
     }
-    // Daily Training plays a whole regular set at the user's difficulty.
+    // Daily Training plays a whole set at the user's difficulty, from melodies the stairs do not use.
     func newDailySet(difficulty: MemoryDifficulty) {
+        guard let dailyPool else { error = error ?? DailyMinigamePool.unavailable; return }
         settings.mode = .memory; self.difficulty = difficulty
-        newSet()
+        newSet(excludingSources:dailyPool.stageMemorySources)
+    }
+    func prepareDailyPool() async {
+        guard dailyPool == nil else { return }
+        do {
+            let course = try await DrillStageCourse.current(connection:connection)
+            try Task.checkCancellation(); dailyPool = DailyMinigamePool(course:course,memory:catalog)
+        } catch { if !Task.isCancelled { self.error = DailyMinigamePool.unavailable+"\n"+error.localizedDescription } }
     }
     func newStageRound(_ q: DrillStageQuestion) {
         guard !working, !advancing else { return }

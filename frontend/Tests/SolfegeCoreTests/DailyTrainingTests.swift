@@ -99,6 +99,38 @@ final class DailyTrainingTests: XCTestCase {
         let decoded = try JSONDecoder().decode(DailyStreak.self, from: JSONEncoder().encode(streak))
         XCTAssertEqual(decoded, streak)
     }
+    private func resource(_ name: String) throws -> Data {
+        try Data(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("IPadApp/IPadApp/Resources/\(name).json"))
+    }
+    func testDailyPoolLeavesOutEveryStairMelodyAndQuestion() throws {
+        let course = try ContractJSON.decoder().decode(DrillStageCourse.self, from: resource("drill-stage-sets-v3"))
+        try course.validate()
+        let memory = try JSONDecoder().decode(MemoryCatalog.self, from: resource("memory-run-v3"))
+        let pool = DailyMinigamePool(course: course, memory: memory)
+        let stairs = { (game: DrillGame) in course.stages.filter { $0.game == game }.flatMap(\.questions) }
+        let stairSources = Set(stairs(.memoryRun).compactMap { id in memory.excerpts.first { $0.id == id.catalogId }?.sourceId })
+        XCTAssertEqual(pool.stageMemorySources, stairSources)
+        XCTAssertEqual(pool.stageRhythmQuestions, Set(stairs(.rhythmPuzzle).compactMap { UUID(uuidString: $0.questionId) }))
+        XCTAssertEqual(DailyMinigamePool(course: course, memory: nil), pool, "Excerpt ids name their melody without the catalog")
+
+        var rng = SeededGenerator(seed: 7)
+        for level in MemoryDifficulty.allCases {
+            for _ in 0..<20 {
+                let set = try memory.makeSet(level: level, excludedSourceIds: pool.stageMemorySources, using: &rng)
+                XCTAssertEqual(set.map(\.bars), level.barPlan)
+                XCTAssertTrue(set.allSatisfy { !pool.stageMemorySources.contains($0.sourceId) })
+            }
+        }
+        let rhythm = try ContractJSON.decoder().decode(RhythmCatalog.self, from: resource("rhythm-puzzle-v4"))
+        for level in MemoryDifficulty.allCases {
+            var bank = rhythm
+            bank.rounds = rhythm.rounds.filter { $0.level == level.rawValue && !pool.stageRhythmQuestions.contains($0.questionId) }
+            let set = bank.set()
+            XCTAssertEqual(set.count, 5, "\(level) still fills a whole set without the stairs")
+            XCTAssertTrue(set.allSatisfy { !pool.stageRhythmQuestions.contains($0.questionId) })
+        }
+    }
     func testLevelsMapToMinigameDifficulty() {
         XCTAssertEqual(PracticeLevel.level3.minigameDifficulty, .beginner)
         XCTAssertEqual(PracticeLevel.level4.minigameDifficulty, .intermediate)

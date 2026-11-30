@@ -37,6 +37,8 @@ import SwiftUI
     private var currentRoundIds: Set<String> = []
     private var closed = false
     private let stageMode: Bool
+    // What Daily Training may draw from; loaded with the stairs' course before a Daily set starts.
+    @Published private(set) var dailyPool: DailyMinigamePool?
     private var stageCommitted = false
     private var preservedDraft: RhythmDraft?
     private var committedJournal = RhythmJournal()
@@ -154,10 +156,18 @@ import SwiftUI
         close(); journal=committedJournal; stageCommitted=false
         selectedTiePiece=nil; tieMode=false; message=""; missingPosition=nil; page = .setup
     }
-    // Daily Training plays a whole regular set at the user's difficulty.
+    // Daily Training plays a whole set at the user's difficulty, from questions the stairs do not use.
     func newDailySet(difficulty: MemoryDifficulty) {
+        guard let dailyPool else { error = error ?? DailyMinigamePool.unavailable; return }
         level = difficulty.rawValue
-        newSet()
+        newSet(excludingQuestions:dailyPool.stageRhythmQuestions)
+    }
+    func prepareDailyPool() async {
+        guard dailyPool == nil else { return }
+        do {
+            let course = try await DrillStageCourse.current(connection:connection)
+            try Task.checkCancellation(); dailyPool = DailyMinigamePool(course:course,memory:nil)
+        } catch { if !Task.isCancelled { self.error = DailyMinigamePool.unavailable+"\n"+error.localizedDescription } }
     }
     func newStageRound(_ q: DrillStageQuestion) {
         stageCommitted=false
@@ -170,11 +180,11 @@ import SwiftUI
         if draft?.finished == false { abandon() }
         begin(set:[round.id],index:0)
     }
-    func newSet() {
+    func newSet(excludingQuestions excluded: Set<UUID> = []) {
         stageCommitted=false
         guard let catalog, connection != nil, !storageFailed else { return }
         if draft != nil && draft?.finished == false { abandon() }
-        var bank = catalog; bank.rounds = bank.rounds.filter { currentRoundIds.contains($0.id) }
+        var bank = catalog; bank.rounds = bank.rounds.filter { currentRoundIds.contains($0.id) && !excluded.contains($0.questionId) }
         if level != "mixed" { bank.rounds = bank.rounds.filter { $0.level == level } }
         var history = journal.records
         if let draft, !history.contains(where: { $0.id == draft.record.id }) { history.append(draft.record) }

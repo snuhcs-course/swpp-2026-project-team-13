@@ -59,7 +59,9 @@ struct RhythmPuzzleView: View {
         .overlay { if game.contentLoading { ProgressView("문제를 준비하고 있어요").padding(24).background(.regularMaterial,in:RoundedRectangle(cornerRadius:18)) } }
         .task {
             game.requireManualStart(); stage?.activity(false)
-            await game.prepareContent(); guard !Task.isCancelled else { return }
+            await game.prepareContent()
+            if daily != nil { await game.prepareDailyPool() }
+            guard !Task.isCancelled else { return }
             game.sync(); game.makeExport()
             if let stage { game.newStageRound(stage.question) } else { startDaily() }
             if stage == nil && daily == nil && !TutorialHistory.hasSeen(.rhythmPuzzle, scope: tutorialScope) { openTutorial() }
@@ -109,7 +111,9 @@ struct RhythmPuzzleView: View {
                 Button("계속 풀기",role:.cancel) { game.activate() }
                 Button("정답 보기",role:.destructive) { stage?.acknowledgeReveal(); game.revealAndSkip() }
             } else {
-                if game.catalog == nil { Button("다시 시도") { Task { await game.prepareContent(); startDaily() } } }
+                if game.catalog == nil || (daily != nil && game.dailyPool == nil) {
+                    Button("다시 시도") { Task { await game.prepareContent(); if daily != nil { await game.prepareDailyPool() }; startDaily() } }
+                }
                 if game.storageFailed { Button("저장 다시 시도") { game.retryStorage() } }
                 Button("확인") { game.error=nil }
             }

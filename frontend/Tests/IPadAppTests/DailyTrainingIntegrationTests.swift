@@ -113,7 +113,7 @@ import XCTest
         let connection = RhythmConnection(api: api, profileId: UUID(), demo: true, generation: UUID())
         defer { if let folder = try? LocalStore(scope: connection.scope).root { try? FileManager.default.removeItem(at: folder) } }
         let game = MelodyRunModel(connection: connection, stageMode: true); defer { game.stop() }
-        await game.prepareContent()
+        await game.prepareContent(); await game.prepareDailyPool()
         game.newDailySet(difficulty: .beginner)
         for index in 0..<game.setCount {
             try await waitUntil { game.page == .playing && !game.advancing }
@@ -138,17 +138,43 @@ import XCTest
         let memory = MelodyRunModel(connection: connection, stageMode: true); defer { memory.stop() }
         await memory.prepareContent()
         memory.newDailySet(difficulty: .beginner)
+        XCTAssertTrue(memory.setExcerpts.isEmpty, "A Daily set waits for the pool that keeps the stairs out")
+        memory.error = nil
+        await memory.prepareDailyPool()
+        let memoryPool = try XCTUnwrap(memory.dailyPool)
+        XCTAssertFalse(memoryPool.stageMemorySources.isEmpty)
+        memory.newDailySet(difficulty: .beginner)
         XCTAssertNil(memory.error)
         XCTAssertEqual(memory.setExcerpts.count, MemoryDifficulty.beginner.barPlan.count)
+        XCTAssertTrue(memory.setExcerpts.allSatisfy { !memoryPool.stageMemorySources.contains($0.sourceId) }, "Daily never plays a stair melody")
         XCTAssertFalse(memory.isLastRound, "The Daily item ends after the set's last question, not the first")
 
         let rhythm = RhythmPuzzleModel(connection: connection, stageMode: true); defer { rhythm.close() }
-        await rhythm.prepareContent()
+        await rhythm.prepareContent(); await rhythm.prepareDailyPool()
+        let rhythmPool = try XCTUnwrap(rhythm.dailyPool)
         rhythm.newDailySet(difficulty: .beginner)
         XCTAssertNil(rhythm.error)
         let draft = try XCTUnwrap(rhythm.draft)
         XCTAssertGreaterThan(draft.setIds.count, 1)
         XCTAssertEqual(draft.index, 0)
+        let rounds = try XCTUnwrap(rhythm.catalog).rounds.filter { draft.setIds.contains($0.id) }
+        XCTAssertEqual(rounds.count, draft.setIds.count)
+        XCTAssertTrue(rounds.allSatisfy { !rhythmPool.stageRhythmQuestions.contains($0.questionId) }, "Daily never plays a stair question")
+    }
+
+    func testOfflineSamplePackHoldsADailySetOutsideTheStairs() throws {
+        let course: DrillStageCourse = try DemoContent.decode("drill-stage-sets-v3", forceSmall: true)
+        let memory = try JSONDecoder().decode(MemoryCatalog.self, from: DemoContent.data("memory-run-v3", forceSmall: true))
+        let pool = DailyMinigamePool(course: course, memory: memory)
+        var rng = SystemRandomNumberGenerator()
+        for level in MemoryDifficulty.allCases {
+            let set = try memory.makeSet(level: level, excludedSourceIds: pool.stageMemorySources, using: &rng)
+            XCTAssertEqual(set.map(\.bars), level.barPlan)
+        }
+        let rhythm: RhythmCatalog = try DemoContent.decode("rhythm-puzzle-v4", forceSmall: true)
+        for level in MemoryDifficulty.allCases {
+            XCTAssertTrue(rhythm.rounds.contains { $0.level == level.rawValue && !pool.stageRhythmQuestions.contains($0.questionId) }, "\(level)")
+        }
     }
 
     func testLosingTheNetworkClosesOnlyServerItemsAndTheEndButtonSkipsThem() async throws {

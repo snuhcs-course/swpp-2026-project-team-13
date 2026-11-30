@@ -19,6 +19,18 @@ final class DrillStairsStore {
     }
 }
 
+extension DrillStageCourse {
+    // The stairs' current course: from the server when signed in, the bundled sample in the local demo.
+    // Daily Training reads it too, to keep the stairs' questions out of its sets.
+    @MainActor static func current(connection: RhythmConnection?) async throws -> DrillStageCourse {
+        let data: Data
+        if let connection, !connection.demo { data = try await TrainingContentProvider(connection:connection).data("drill-stage-sets-v3.json") }
+        else { data = try DemoContent.data("drill-stage-sets-v3") }
+        let value = try ContractJSON.decoder().decode(DrillStageCourse.self,from:data)
+        try value.validate(); return value
+    }
+}
+
 // What a minigame needs to run as one stage of the stairs.
 struct DrillStageContext {
     let stage: DrillStage
@@ -72,11 +84,8 @@ struct DrillStageContext {
         guard course == nil, !loading else { return }
         loading=true; defer { loading=false }
         do {
-            let data: Data
-            if let connection, !connection.demo { data = try await TrainingContentProvider(connection:connection).data("drill-stage-sets-v3.json") }
-            else { data = try DemoContent.data("drill-stage-sets-v3") }
-            let value = try ContractJSON.decoder().decode(DrillStageCourse.self,from:data)
-            try value.validate(); try Task.checkCancellation(); course=value
+            let value = try await DrillStageCourse.current(connection:connection)
+            try Task.checkCancellation(); course=value
         } catch { if !Task.isCancelled { self.error=error.localizedDescription } }
     }
     func clear(_ number: Int) {
