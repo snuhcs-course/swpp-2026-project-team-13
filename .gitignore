@@ -41,3 +41,6 @@ frontend/IPadApp/IPadApp/Resources/*.download
 frontend/IPadApp/IPadApp/Resources/melody-classical-piano.sf2
 frontend/IPadApp/IPadApp/Resources/melody-piano-bank.json
 frontend/IPadApp/IPadApp/Resources/melody-piano-license.txt
+
+# Firebase app config: each developer places their own copy; builds without it send no telemetry.
+frontend/IPadApp/IPadApp/GoogleService-Info.plist

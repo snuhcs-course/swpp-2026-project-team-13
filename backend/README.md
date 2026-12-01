@@ -9,6 +9,8 @@ Django REST Framework + PostgreSQL + private file storage + DB-backed grading wo
     docker compose --env-file backend/.env up --build -d --wait
     docker compose --env-file backend/.env logs --tail=100 api worker
 
+팀 서버 배포는 [../deploy/README.md](../deploy/README.md)를 따릅니다.
+
 API 컨테이너는 migrate → seed_questions → HTTP 서버 순서로 시작합니다. 개발 토큰은 자동 발급하지 않습니다. 워커는 API 준비 이후 DB의 queued 작업을 처리합니다. DB 데이터와 이미지 파일은 별도 named volume에 보존합니다. 일반 down은 데이터를 유지하며 down -v는 데이터를 삭제하므로 사용하지 마세요.
 
     docker compose --env-file backend/.env exec api python manage.py create_practice_user student01

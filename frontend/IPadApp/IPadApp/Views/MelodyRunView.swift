@@ -28,7 +28,8 @@ struct MelodyRunView: View {
                 Button(action:back) { Image(systemName:"xmark").frame(width:44,height:44) }.accessibilityLabel("뒤로가기")
             }
             switch game.page {
-            case .setup: if let stage { stageStart(stage) } else { setup }
+            // Daily Training goes straight into its set; the game chooser would only flash while it loads.
+            case .setup: if let stage { stageStart(stage) } else if daily != nil { Color.clear.frame(maxWidth:.infinity,maxHeight:.infinity) } else { setup }
             case .playing: play
             case .result: if game.settings.mode == .memory { play } else { result }
             case .summary: summary
@@ -39,7 +40,9 @@ struct MelodyRunView: View {
             .overlay { if game.contentLoading { ProgressView("문제를 준비하고 있어요").padding(24).background(.regularMaterial,in:RoundedRectangle(cornerRadius:18)) } }
             .task {
                 game.requireManualStart(); stage?.activity(false)
-                await game.prepareContent(); guard !Task.isCancelled else { return }
+                await game.prepareContent()
+                if daily != nil { await game.prepareDailyPool() }
+                guard !Task.isCancelled else { return }
                 if let stage { game.newStageRound(stage.question) } else { startDaily() }
                 if stage == nil && daily == nil && !TutorialHistory.hasSeen(.memoryRun, scope: tutorialScope) { openTutorial() }
             }
@@ -58,7 +61,8 @@ struct MelodyRunView: View {
             .onChange(of: game.paused) { _, paused in stage?.activity(!paused && !game.awaitingStart && !showingTutorial) }
             .onChange(of:stage?.question.id) { _, _ in if let stage { game.newStageRound(stage.question) } }
             .onChange(of:game.page) { _, page in if page == .result {
-                if let daily { do { try game.commitStage(); daily.finished() } catch { game.error=error.localizedDescription } }
+                // Every answered question is kept; the Daily item is done only when the set's last one is.
+                if let daily { do { try game.commitStage(); if game.isLastRound { daily.finished() } } catch { game.error=error.localizedDescription } }
                 stage?.report(DrillRoundResult(accuracy:game.answers?.result.accuracy ?? 0,revealed:game.answerRevealed,elapsedMs:0))
             } else if page == .summary && stage == nil { do { try game.commitStage() } catch { game.error=error.localizedDescription } } }
             .alert(confirmingExit ? "게임 종료" : "확인이 필요해요",isPresented:Binding(get:{confirmingExit || game.error != nil},set:{if !$0 { confirmingExit=false; game.error=nil }})) {
@@ -66,7 +70,9 @@ struct MelodyRunView: View {
                     Button("계속하기",role:.cancel) { if game.page == .setup { startDaily() } else { game.resume() } }
                     Button("종료",role:.destructive) { game.discardStage(); leave() }
                 } else {
-                    if game.catalog == nil { Button("다시 시도") { Task { await game.prepareContent(); startDaily() } } }
+                    if game.catalog == nil || (daily != nil && game.dailyPool == nil) {
+                        Button("다시 시도") { Task { await game.prepareContent(); if daily != nil { await game.prepareDailyPool() }; startDaily() } }
+                    }
                     if game.storageFailed { Button("저장 다시 시도") { game.retryStorage() } }
                     Button("확인") { game.error=nil }
                 }
@@ -121,15 +127,15 @@ struct MelodyRunView: View {
     }
     @ViewBuilder private var setProgress: some View {
         if let stage { DrillSetProgress(results:stage.results,index:stage.index) }
-        else if let daily { DailyProgressBar(done:daily.done,current:daily.index) } else { HStack(spacing:7) {
+        else { HStack(spacing:7) {
             ForEach(0..<game.setCount,id:\.self) { i in Capsule().fill(i < game.setIndex || (i == game.setIndex && game.page == .result) ? SolfegeTheme.violet : SolfegeTheme.violet.opacity(0.13)).frame(height:6) }
             Text("\(game.setIndex+1)/\(game.setCount)").font(.caption.monospacedDigit()).padding(.leading,8)
         } }
     }
-    // Daily Training and a Drill stage skip setup and open one question at their difficulty.
+    // Daily Training opens a whole set and a Drill stage one question, both at their difficulty.
     private func startDaily() {
         guard game.page == .setup, !game.working else { return }
-        if let daily { game.newDailyRound(difficulty:daily.difficulty) }
+        if let daily { game.newDailySet(difficulty:daily.difficulty) }
         else if let stage { game.newStageRound(stage.question) }
     }
     // Shown only if the stage's question could not start (content failed, or paused while starting).
@@ -229,9 +235,10 @@ struct MelodyRunView: View {
                     .buttonStyle(PrimaryButton(compact: true)).disabled(game.working)
                     .accessibilityIdentifier("memory-start")
             } else if game.page == .result {
-                if let daily { DailyNextButton(nextTitle:daily.nextTitle) { game.stop(); daily.next() } }
+                if let daily, game.showsSetEnd { DailyNextButton(nextTitle:daily.nextTitle) { game.stop(); daily.next() } }
+                else if daily != nil { Button("다음") { game.next() }.buttonStyle(PrimaryButton(compact:true)).disabled(game.working || game.advancing) }
                 else if let stage { Button(stage.nextTitle) { game.stopReplay(); stage.next() }.buttonStyle(PrimaryButton(compact:true)).accessibilityIdentifier("drill-stage-next") }
-                else { Button(game.isLastRound ? "결과 보기" : "다음") { game.next() }.buttonStyle(PrimaryButton(compact:true)) }
+                else { Button(game.showsSetEnd ? "결과 보기" : "다음") { game.next() }.buttonStyle(PrimaryButton(compact:true)).disabled(game.working || game.advancing) }
             } else {
                 Button("제출") { if game.settings.mode == .memory { game.submit() } else { game.finish() } }.buttonStyle(PrimaryButton(compact:true)).disabled(!game.canEnter || game.working)
             }
@@ -255,14 +262,16 @@ struct MelodyRunView: View {
                         Button { game.replay(user:true) } label: { Label("내 답",systemImage:"play.fill") }.buttonStyle(.bordered)
                         if game.replaying != nil { Button { game.stopReplay() } label: { Image(systemName:"stop.fill") }.accessibilityLabel("재생 정지") }
                         Spacer()
-                        if let daily {
+                        if let daily, game.showsSetEnd {
                             DailyNextButton(nextTitle:daily.nextTitle) { game.stop(); daily.next() }.disabled(game.working)
+                        } else if daily != nil {
+                            Button("다음") { game.next() }.buttonStyle(PrimaryButton(compact:true)).disabled(game.working || game.advancing)
                         } else if let stage {
                             Button(stage.nextTitle) { game.stopReplay(); stage.next() }.buttonStyle(PrimaryButton(compact:true)).disabled(game.working)
                                 .accessibilityIdentifier("drill-stage-next")
                         } else {
                             Button("다시 풀기") { game.retry() }.buttonStyle(.bordered).disabled(game.working)
-                            Button(game.isLastRound ? "결과 보기" : "다음") { game.next() }.buttonStyle(PrimaryButton(compact:true)).disabled(game.working)
+                            Button(game.showsSetEnd ? "결과 보기" : "다음") { game.next() }.buttonStyle(PrimaryButton(compact:true)).disabled(game.working || game.advancing)
                         }
                     }
                     VStack(alignment:.leading,spacing:8) {
@@ -292,7 +301,7 @@ struct MelodyRunView: View {
         }
     }
     private func back() {
-        if stage != nil || game.page == .playing || (game.page == .result && daily == nil) || game.working {
+        if stage != nil || game.page == .playing || (game.page == .result && (daily == nil || !game.showsSetEnd)) || game.working || game.advancing {
             game.pause(); confirmingExit=true; return
         }
         leave()

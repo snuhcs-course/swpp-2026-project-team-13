@@ -56,6 +56,18 @@ struct SettingsView: View {
                 Label("답안 저장과 이어 풀기",systemImage:"externaldrive").font(.headline)
                 Text("앱을 나갔다 돌아와도 진행하던 시험과 필기를 이어갈 수 있어요. 제출 전 답안과 수정 가능한 필기는 이 iPad에 저장돼요. 앱을 삭제하거나 다른 기기로 바꾸면 다시 불러올 수 없어요.").font(.subheadline).foregroundStyle(.secondary).lineSpacing(5)
             } }
+            Card { VStack(alignment:.leading,spacing:12) {
+                Label("앱 품질 통계",systemImage:"chart.bar").font(.headline)
+                Text("앱 개선을 위해 오류와 멈춤, 기능별 사용 횟수, 서버 응답 시간을 Google Firebase로 보내요. 아이디·이름·답안·필기는 보내지 않아요.").font(.subheadline).foregroundStyle(.secondary).lineSpacing(5)
+                #if DEBUG
+                if Telemetry.enabled {
+                    HStack(spacing:24) {
+                        Button("3초 멈춤 테스트") { Telemetry.simulateHang(seconds:3) }
+                        Button("강제 종료 테스트",role:.destructive) { Telemetry.simulateCrash() }
+                    }.font(.subheadline)
+                }
+                #endif
+            } }
             Button("출처와 이용 조건") { showSoundLicense = true }.font(.caption)
         }.padding(32).frame(maxWidth:900).frame(maxWidth:.infinity) }
         .sheet(isPresented:$showSoundLicense) {

@@ -3,7 +3,7 @@ import PencilKit
 
 @MainActor final class AppModel: ObservableObject {
     enum Screen: String { case main, home, practiceLevels, practiceQuestions, recommendingExam, examSelection, levelTest, question, exam, result, history, settings, minigames, classical, dailyTraining }
-    @Published var screen: Screen = .main
+    @Published var screen: Screen = .main { didSet { if oldValue != screen { Telemetry.screen(screen.rawValue) } } }
     @Published var profile: UserProfile?
     @Published var questions: [QuestionSummary] = []
     // Each level has its own keys and meters, so a filter never carries over to another level.
@@ -152,6 +152,7 @@ import PencilKit
         }
         player.onError = { [weak self] error in self?.error = error.localizedDescription }
         drawing.onChange = { [weak self] value in self?.saveDrawing(value) }
+        Telemetry.screen(screen.rawValue)
     }
     private static let demoBase = "https://demo.invalid/api/v1/"
     private static var hasConfiguredServer: Bool { !(Bundle.main.object(forInfoDictionaryKey: "APIBaseURL") as? String ?? "").isEmpty }
@@ -255,6 +256,7 @@ import PencilKit
             client.isCurrent = { [weak self] in self?.authentication.matches(ticket) == true }
             let result = try await client.login(username: username, password: password)
             guard authentication.accept(result.accessToken, for: ticket) else { return }
+            Telemetry.login(signup: false)
             if keepSignedIn {
                 try TokenVault.save(result.accessToken, server: base.absoluteString); sessionOnlyToken = nil
             } else {
@@ -322,6 +324,7 @@ import PencilKit
             client.isCurrent = { [weak self] in self?.authentication.matches(ticket) == true }
             let result = try await client.signup(username: username, displayName: displayName, password: password)
             guard authentication.accept(result.accessToken, for: ticket) else { return }
+            Telemetry.login(signup: true)
             uncertainSignup = nil; signupDeadlines[origin.key] = nil; signupRetryUntil = nil; showingSignup = false
             try TokenVault.save(result.accessToken, server: base.absoluteString); sessionOnlyToken = nil
             let candidate = try securedAPI(base: base, token: result.accessToken, ticket: ticket)
@@ -418,6 +421,7 @@ import PencilKit
             // The account is gone, so local failures must not keep this user signed in.
             var cleaned = true
             do { if try TokenVault.read(server: base.absoluteString) == token { try TokenVault.delete(server: base.absoluteString) } } catch { cleaned = false }
+            removeDailyStorage()
             // Remove the records last: leaving the session saves its drawing into this store.
             cancelLogin()
             do { try local?.removeAll() } catch { cleaned = false }
@@ -785,6 +789,9 @@ import PencilKit
     }
     private func prepareAssets() async throws {
         guard let record = session else { return }
+        // Response time from choosing a question to playable score and piano.
+        Telemetry.beginTrace("question_prepare"); var outcome = "failed"
+        defer { Telemetry.endTrace("question_prepare", outcome: outcome) }
         let q = record.attempt.question, plan = record.attempt.playbackPlan
         try q.validate(); try plan.validate()
         let imageData = try await cached("template.png", url: q.sheetLayout.templatePngUrl, authenticated: false, sha: q.sheetLayout.templateSha256, limit: 10_485_760, id: record.id)
@@ -799,7 +806,7 @@ import PencilKit
         else { throw SolfegeError.invalidScore("문제 안내·선율·음계의 조성이나 박자가 다릅니다.") }
         self.template = try AnswerExporter.validateTemplate(imageData, layout: q.sheetLayout); self.mainScore = main
         try player.prepare(main: main, scale: scale, plan: plan); player.restore(record.cursor)
-        self.prepared = true
+        self.prepared = true; outcome = "ready"
     }
     func retryPrepare() async { await run("악보와 피아노를 준비하는 중") { try await self.prepareAssets() } }
     func start() async {
@@ -807,6 +814,7 @@ import PencilKit
         await run("연습을 시작하는 중") {
             guard self.prepared, let api = self.api, let store = self.store, var record = self.session else { return }
             record.attempt = try await api.start(record.id)
+            Telemetry.feature(record.attempt.studyMode == .practice ? .practiceStart : .examStart)
             guard self.store === store else { throw CancellationError() }
             if record.attempt.studyMode == .practice {
                 // Browsing and preparation leave the previous slot intact. Replace
@@ -881,10 +889,14 @@ import PencilKit
                 let review = try await api.submitPractice(record.id,answerId:answer.id,key:submitKey)
                 try review.validate(attemptId:record.id,answerId:answer.id,measureCount:record.attempt.question.measureCount)
                 record.selfAssessment = review; record.grading = nil
+                Telemetry.feature(.answerSubmit, ["mode": "practice"])
             } else {
                 let grading = try await api.submit(record.id, answerId: answer.id, key: submitKey)
                 guard grading.attemptId == record.id, grading.answerId == answer.id else { throw SolfegeError.transport("제출 결과의 답안 ID가 다릅니다.") }
                 record.grading = grading
+                Telemetry.feature(.answerSubmit, ["mode": "exam"])
+                // Response time of AI grading, from submission until a final result is seen.
+                Telemetry.beginTrace("grading_wait", key: "grading_wait:" + record.id.uuidString)
             }
             record.attempt = try await api.attempt(record.id); try self.persist(record)
             self.screen = self.resultScreen(for:record); self.waitingSince = Date(); try await self.loadResult()
@@ -904,6 +916,7 @@ import PencilKit
             guard self.store === store, self.session?.id == record.id else { throw CancellationError() }
             guard grading.attemptId == record.id, grading.answerId == answerId else { throw SolfegeError.transport("결과가 제출한 답안과 일치하지 않습니다.") }
             record.grading = grading
+            if !grading.isPending { Telemetry.endTrace("grading_wait:" + record.id.uuidString, outcome: grading.status) }
             if grading.status == "completed", let change = grading.ratingChange,
                let offer = self.examOffer, offer.rating.completed <= change.completedBefore {
                 // No new offer is fetched until the user explicitly asks for another exam.
@@ -966,6 +979,7 @@ import PencilKit
         guard self.store === store, var current = session, current.id == record.id, current.grading?.jobId == jobId else { throw CancellationError() }
         current.grading?.feedbackRating = result
         try persist(current)
+        Telemetry.feature(.feedbackRating)
         return result
     }
     func poll() async {
@@ -986,6 +1000,8 @@ import PencilKit
             do {
                 let grading = try await api.retryGrading(record.id, key: record.gradingRetryKey!)
                 record.grading = grading; record.gradingRetryKey = nil; try self.persist(record)
+                Telemetry.feature(.gradingRetry)
+                Telemetry.beginTrace("grading_wait", key: "grading_wait:" + record.id.uuidString)
             } catch let error as SolfegeError where ["GRADING_IN_PROGRESS", "GRADING_NOT_RETRYABLE"].contains(error.code ?? "") {
                 record.gradingRetryKey = nil; try self.persist(record); try await self.loadResult()
             }

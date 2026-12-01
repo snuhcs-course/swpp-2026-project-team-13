@@ -12,6 +12,10 @@
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>APIBaseURL</key><string>$(API_BASE_URL)</string>
+    <!-- Firebase telemetry (Services/Telemetry.swift): screens and HTTP timings are reported by the app itself. -->
+    <key>FirebaseAutomaticScreenReportingEnabled</key><false/>
+    <key>firebase_performance_instrumentation_enabled</key><false/>
+    <key>GOOGLE_ANALYTICS_DEFAULT_ALLOW_AD_PERSONALIZATION_SIGNALS</key><false/>
     <key>NSAppTransportSecurity</key>
     <dict><key>NSAllowsLocalNetworking</key><true/></dict>
     <key>NSLocalNetworkUsageDescription</key>

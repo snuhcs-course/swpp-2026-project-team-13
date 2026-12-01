@@ -41,7 +41,8 @@ struct DrillStairsView: View {
                 }
                 .onAppear { scroll(proxy,animated:false) }
                 .onChange(of:geometry.size) { _, _ in scroll(proxy,animated:false) }
-                .fullScreenCover(item:$playing,onDismiss:{ climbed(proxy) }) { stage in game(stage) }
+                .fullScreenCover(item:$playing,onDismiss:{ climbed(proxy) }) { stage in game(stage)
+                    .onAppear { Telemetry.feature(.minigameStart, ["game": stage.game.rawValue, "source": "stairs"]) } }
             }
             .overlay(alignment:.top) {
                 // The scroll view runs under the status bar, so keys would show behind the clock.
