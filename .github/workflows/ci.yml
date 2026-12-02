@@ -16,8 +16,25 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  changes:
+    if: "!startsWith(github.ref, 'refs/heads/diagnostics/audio-')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      backend: ${{ steps.scope.outputs.backend }}
+      frontend: ${{ steps.scope.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Test CI scope selection
+        run: python3 scripts/test_ci_scope.py
+      - name: Select checks from the complete PR diff
+        id: scope
+        run: python3 scripts/ci_scope.py
+
   # Diagnostic branches run the real production audio paths repeatedly before
-  # the full release suite. PRs and main always retain all normal checks.
+  # the full release suite. Main and manual runs retain all normal checks.
   audio:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/heads/diagnostics/audio-')
     runs-on: macos-latest
@@ -58,8 +75,9 @@ jobs:
             build/Audio.xcresult
             build/AudioDiagnostics
           retention-days: 7
-  backend:
-    if: "!startsWith(github.ref, 'refs/heads/diagnostics/audio-')"
+  backend-tests:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -138,11 +156,37 @@ jobs:
         run: python ../scripts/test_exam_rating.py
       - run: python manage.py test api solfege --noinput
 
+  # Keep the existing required check name and fail closed if selection fails.
+  backend:
+    if: always() && !startsWith(github.ref, 'refs/heads/diagnostics/audio-')
+    needs: [changes, backend-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the selected backend checks
+        env:
+          SCOPE_RESULT: ${{ needs.changes.result }}
+          BACKEND_REQUIRED: ${{ needs.changes.outputs.backend }}
+          TEST_RESULT: ${{ needs['backend-tests'].result }}
+        run: |
+          if [ "$SCOPE_RESULT" != "success" ]; then
+            echo "CI scope selection failed"; exit 1
+          fi
+          case "$BACKEND_REQUIRED" in
+            true) expected=success ;;
+            false) expected=skipped ;;
+            *) echo "Missing backend selection"; exit 1 ;;
+          esac
+          if [ "$TEST_RESULT" != "$expected" ]; then
+            echo "Backend checks ended with: $TEST_RESULT (expected $expected)"; exit 1
+          fi
+          echo "Backend scope verified: $BACKEND_REQUIRED"
+
   # Independent jobs provide early failures and keep IPA export available.
   # Intel hosts avoid the pre-start ARM acquisition failures documented in:
   # https://github.com/actions/runner-images/issues/15291
   ipad-package:
-    if: "!startsWith(github.ref, 'refs/heads/diagnostics/audio-')"
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
@@ -151,7 +195,7 @@ jobs:
         id: prepare
         with:
           cache-scope: device
-      # Export a compiled device app before tests on every run, PRs included; failures remain visible and required.
+      # Export the device app before tests whenever frontend checks are selected.
       - name: Build unsigned iPad app for Windows installation
         run: >-
           xcodebuild -quiet -project frontend/IPadApp/IPadApp.xcodeproj
@@ -192,7 +236,8 @@ jobs:
           swiftc frontend/IPadApp/IPadApp/Services/PianoAudioGraph.swift frontend/scripts/audio-check/main.swift -o build/check-audio
           build/check-audio frontend/IPadApp/IPadApp/Resources
   ipad-integration:
-    if: "!startsWith(github.ref, 'refs/heads/diagnostics/audio-')"
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
@@ -252,7 +297,8 @@ jobs:
           retention-days: 7
 
   ipad-online:
-    if: "!startsWith(github.ref, 'refs/heads/diagnostics/audio-')"
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: macos-26-intel
     timeout-minutes: 45
     steps:
@@ -285,21 +331,32 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # Preserve the existing required check: every frontend branch must succeed.
+  # Preserve the existing required check, including intentionally skipped app jobs.
   frontend:
     if: always() && !startsWith(github.ref, 'refs/heads/diagnostics/audio-')
-    needs: [ipad-package, ipad-integration, ipad-online]
+    needs: [changes, ipad-package, ipad-integration, ipad-online]
     runs-on: ubuntu-latest
     steps:
-      - name: Require all frontend checks
+      - name: Require the selected frontend checks
         env:
+          SCOPE_RESULT: ${{ needs.changes.result }}
+          FRONTEND_REQUIRED: ${{ needs.changes.outputs.frontend }}
           PACKAGE_RESULT: ${{ needs['ipad-package'].result }}
           INTEGRATION_RESULT: ${{ needs['ipad-integration'].result }}
           ONLINE_RESULT: ${{ needs['ipad-online'].result }}
         run: |
+          if [ "$SCOPE_RESULT" != "success" ]; then
+            echo "CI scope selection failed"; exit 1
+          fi
+          case "$FRONTEND_REQUIRED" in
+            true) expected=success ;;
+            false) expected=skipped ;;
+            *) echo "Missing frontend selection"; exit 1 ;;
+          esac
           for result in "$PACKAGE_RESULT" "$INTEGRATION_RESULT" "$ONLINE_RESULT"; do
-            if [ "$result" != "success" ]; then
+            if [ "$result" != "$expected" ]; then
               echo "A required frontend check ended with: $result"
               exit 1
             fi
           done
+
