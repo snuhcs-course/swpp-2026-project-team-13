@@ -170,7 +170,7 @@ import SwiftUI
         let practice = TutorialKind.writingSteps(mode: .practice), exam = TutorialKind.writingSteps(mode: .exam)
         XCTAssertEqual(practice.map(\.title), exam.map(\.title))
         XCTAssertEqual(practice.map(\.message), exam.map(\.message))
-        XCTAssertEqual(practice.last?.message, "제출 후에는 답안을 수정할 수 없어요.")
+        XCTAssertEqual(practice.last?.message, "제출 후에는 답안을 **수정할 수 없어요**.")
         XCTAssertTrue(practice[1].message.contains("2분"))
         XCTAssertNotNil(practice[2].footnote)
         XCTAssertEqual(practice.filter { $0.footnote != nil }.count, 1)
