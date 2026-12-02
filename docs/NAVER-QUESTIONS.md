@@ -6,7 +6,7 @@
 
 - 입력: `naver_monophonic_001-059_full_draft/naver_monophonic_001-059_final`의 2026-10-29 최종 수정본.
 - 각 문항은 8마디입니다. 박자는 2/4, 3/4, 4/4, 6/8, 7/8, 9/8, 12/8입니다.
-- 원본 MusicXML을 `backend/content/source/naver/`에 보존합니다. `provenance.json`에는 출처 URL, 원본 XML·정답 PNG 해시, 문항별 검토 상태가 있습니다. 원본의 검토 상태는 원본 설명 그대로 유지하며 모든 채보를 검증 완료로 간주하지 않습니다.
+- 원본 MusicXML을 `backend/content/source/naver/`에 보존합니다. `provenance.json`에는 원본 XML·정답 PNG 해시, 문항별 검토 상태가 있습니다. 원본의 검토 상태는 원본 설명 그대로 유지하며 모든 채보를 검증 완료로 간주하지 않습니다.
 - 48 divisions를 480 PPQ로 정확히 변환합니다. 음높이·쉼표·임시표·음가·붙임줄·빔·셋잇단 표기를 보존합니다. 앱용 MXL은 `questions/naver-NNN/v2/`에 있습니다.
 - 정답 화면은 원본 최종 PNG를 사용합니다. 새 MXL 해시로 정답 이미지를 찾습니다. 기존 3문항과 과거 버전은 그대로 보존합니다.
 - 원본에 조표·확정 조성이 없으므로 앱은 **조표 없음**으로 표시합니다. 준비용 스케일은 기존과 같은 C 기준 상행·하행 15음입니다.

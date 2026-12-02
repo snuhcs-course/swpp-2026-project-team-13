@@ -4,9 +4,7 @@ solfège · 콘텐츠 출처
 • The Trained Ear — Andre Mount. https://www.trainedear.net/
   CC BY-SA 4.0. 원본 MusicXML을 선별·정규화하고 악보 이미지 및 연습 구간으로 가공했습니다.
 • 중급 청음 — 조정현이 제공한 개인 청음 연습 자료를 바탕으로 채보했습니다.
-  참고 출처: YouTube ‘마농뮤직 시창청음’, ‘An die musik’.
 • 고급 청음 — 공개된 고난도 청음 교재 MP3를 바탕으로 채보했습니다.
-  자료 출처 기록: https://blog.naver.com/smdpnp/222022610009
 • AI 생성 청음 — 팀에서 AI 도구를 활용해 생성하고 검토했습니다.
 
 클래식 선율

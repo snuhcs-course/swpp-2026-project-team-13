@@ -68,7 +68,7 @@ Practice 안의 **클래식 선율 문제**에서 작곡가를 고르고 같은 
 
 - frontend/: 기존 앱을 확장한 SwiftUI·PencilKit 코드와 원본 피아노 리소스
 - backend/: Django API, PostgreSQL 모델·migration, 별도 AI 워커
-- backend/content/source/: 기본 정답 XML 3개와 Naver 최종 채보 XML 59개·출처 기록
+- backend/content/source/: 기본 정답 XML 3개와 고난도 최종 채보 XML 59개·검토 기록
 - backend/content/questions/: 앱·채점이 공유하는 버전 고정 MXL
 - docs/: 공유 API와 설치·검증 안내
 - scripts/: 데이터 확인과 실행·전달 도구
