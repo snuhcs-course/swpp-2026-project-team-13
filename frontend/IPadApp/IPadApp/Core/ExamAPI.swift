@@ -178,11 +178,7 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
                 let success = (200...299).contains(response.statusCode)
                 let cap = success ? limit : 256 * 1024
                 guard response.expectedContentLength <= cap else { throw SolfegeError.transport("서버 파일이 허용 용량을 초과했습니다.") }
-                var data = Data(); data.reserveCapacity(min(cap, 64 * 1024))
-                for try await byte in bytes {
-                    guard data.count < cap else { throw SolfegeError.transport("서버 파일이 허용 용량을 초과했습니다.") }
-                    data.append(byte)
-                }
+                let data = try await Self.collect(bytes, cap: cap)
                 received = data.count
                 guard isCurrent() else { throw CancellationError() }
                 if success {
@@ -208,6 +204,16 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
             }
         }
         throw SolfegeError.transport("연결을 다시 확인해 주세요.")
+    }
+    // Off the main actor: read there, every byte hops executors twice, so a 27 KB page took about 200 ms.
+    // The cap still stops an oversized body as it arrives, not after it is all in memory.
+    nonisolated private static func collect(_ bytes: URLSession.AsyncBytes, cap: Int) async throws -> Data {
+        var data = Data(); data.reserveCapacity(min(cap, 64 * 1024))
+        for try await byte in bytes {
+            guard data.count < cap else { throw SolfegeError.transport("서버 파일이 허용 용량을 초과했습니다.") }
+            data.append(byte)
+        }
+        return data
     }
     static func retryDelay(_ header: String?, now: Date) -> TimeInterval? {
         guard let header else { return nil }
@@ -304,15 +310,18 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
     func deleteAccount() async throws {
         _ = try await execute(request(endpoint("me/"), method: "DELETE"), limit: 256 * 1024, retry: false, expectsNoContent: true)
     }
+    // The whole Practice library is fetched page by page after sign-in, so it uses the
+    // contract's largest page: 8 requests for 1,550 questions instead of 31.
+    static let practicePageSize = 200
     func questions(page: Int) async throws -> QuestionPage {
-        try await questionPage(page:page)
+        try await questionPage(page:page,size:Self.practicePageSize)
     }
     func classicalQuestions(page: Int) async throws -> QuestionPage {
-        try await questionPage(page:page,collection:"classical")
+        try await questionPage(page:page,size:50,collection:"classical")
     }
-    private func questionPage(page: Int, collection: String? = nil) async throws -> QuestionPage {
+    private func questionPage(page: Int, size: Int, collection: String? = nil) async throws -> QuestionPage {
         var components = URLComponents(url: endpoint("questions/"), resolvingAgainstBaseURL: false)!
-        var queryItems = [URLQueryItem(name: "page", value: String(page)), URLQueryItem(name: "page_size", value: "50")]
+        var queryItems = [URLQueryItem(name: "page", value: String(page)), URLQueryItem(name: "page_size", value: String(size))]
         if let collection { queryItems.append(URLQueryItem(name: "collection", value: collection)) }
         components.queryItems = queryItems
         let data = try await execute(request(components.url!), limit: 2 * 1024 * 1024)

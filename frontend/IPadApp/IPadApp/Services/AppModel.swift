@@ -75,6 +75,8 @@ import PencilKit
     @Published var drawingMissing = false
     @Published var page = 1
     @Published var hasNextPage = false
+    // The Practice library arrives after sign-in has already opened the app.
+    @Published var questionsLoading = false
     @Published var waitingSince: Date?
     @Published var pollGeneration = UUID()
     @Published var demo: Bool
@@ -226,7 +228,7 @@ import PencilKit
         if !isLocked { saveDrawing(drawing.canvas.drawing) }
         player.stopForPreparation(); drawing.freeze(true)
         operationGeneration = UUID(); busy = false; pollGeneration = UUID()
-        api = nil; store = nil; profile = nil; questions = []; history = []; session = nil; practiceResumeId = nil; resultFromHistory = false
+        api = nil; store = nil; profile = nil; questions = []; questionsLoading = false; history = []; session = nil; practiceResumeId = nil; resultFromHistory = false
         accountActivity = nil; activityError = nil; activityLoading = false; activityRequest = UUID()
         historyMonth = Date(); historyFilter = "전체"
         consentState = nil; showingAIConsent = false; acceptingAIConsent = false; checkingAIConsent = false; consentContinuation = nil; aiConsentError = nil
@@ -264,12 +266,25 @@ import PencilKit
         api = candidate; store = local; profile = user; history = records; practiceResumeId = resumeId; connected = true
         examOffer = try? local.examOffer()
         if !demo { UserDefaults.standard.set(true, forKey: Self.accountUsedKey); showingSignup = false }
-        let list = try await PracticeQuestionList.load { try await candidate.questions(page:$0) }
-        guard current() else { throw CancellationError() }
-        questions = list.questions; page = list.lastPage; hasNextPage = false; screen = destination
         // Analytics follows this account's choice before anything else is reported.
         await refreshAccountConsents()
+        guard current() else { throw CancellationError() }
+        // The home screen does not need the library, so its many pages no longer hold the loading overlay.
+        screen = destination; authenticating = false
         if !local.pendingDiscards().isEmpty { Task { await self.sendPendingDiscards() } }
+        // Still awaited, so sign-in returns with the library in place; a failure here is not a sign-in failure.
+        await loadPracticeLibrary(from: candidate, current: current)
+    }
+    private func loadPracticeLibrary(from api: any ExamAPI, current: () -> Bool) async {
+        questionsLoading = true
+        defer { if current() { questionsLoading = false } }
+        do {
+            let list = try await PracticeQuestionList.load { try await api.questions(page:$0) }
+            guard current() else { return }
+            questions = list.questions; page = list.lastPage; hasNextPage = false
+            // A Daily set opened while the library was loading is completed with its Practice items.
+            if daily.plan != nil { refreshDailyPlan() }
+        } catch { if current() { report(error) } }
     }
     func connect(token: String? = nil, destination: Screen = .main) async {
         authentication.cancel(); clearUserState(); saveConnection()
