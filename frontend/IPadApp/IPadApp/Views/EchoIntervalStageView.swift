@@ -75,7 +75,7 @@ struct EchoIntervalStageView: View {
                 VStack(spacing: 18) {
                     Text("준비되면 이어서 해요").font(.title3.bold())
                     Button("계속하기") { continueAfterHelp=false; game.resume() }.buttonStyle(PrimaryButton())
-                }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.regularMaterial)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.regularMaterial, ignoresSafeAreaEdges: .all)
             }
         }
     }

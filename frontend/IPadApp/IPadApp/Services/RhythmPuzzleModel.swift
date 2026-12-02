@@ -51,7 +51,10 @@ import SwiftUI
     var round: RhythmRound? { catalog?.rounds.first { $0.id == draft?.record.roundId } }
     var board: RhythmBoard { draft?.board ?? RhythmBoard() }
     var canSubmit: Bool { !awaitingStart && !tutorialSuspended && !tutorialPaused && !storageFailed && !playing && !waitingToPlay && draft?.finished == false && draft?.hasListened == true }
-    var pending: Int { journal.records.filter { !journal.synced.contains($0.id) }.count }
+    var pending: Int { unsent.count }
+    private var unsent: [RhythmPlayRecord] {
+        journal.records.filter { !journal.synced.contains($0.id) && journal.withheld?.contains($0.id) != true }
+    }
     var canResume: Bool { draft.map { catalogVersions[$0.record.catalogSha256] != nil } == true && round != nil }
     var canEdit: Bool { !awaitingStart && !tutorialSuspended && !tutorialPaused && draft?.finished == false && !storageFailed }
     var setCount: Int { draft?.setIds.count ?? completedSetCount }
@@ -427,15 +430,25 @@ import SwiftUI
             guard let self else { return }
             defer { syncing = false }
             do {
-                for record in journal.records.filter({ !self.journal.synced.contains($0.id) }).prefix(30) {
+                for record in unsent.prefix(30) {
                     try Task.checkCancellation()
-                    let receipt = try await connection.api.saveRhythmPlay(record)
+                    if journal.withheld?.contains(record.id) == true { continue }
+                    let receipt: RhythmReceipt
+                    do { receipt = try await connection.api.saveRhythmPlay(record) }
+                    catch SolfegeError.server(403, let envelope?, _) where envelope.error.code.hasPrefix("TELEMETRY_") {
+                        // Analytics is off for this account (or the round predates the consent). Not a
+                        // game failure and never retried: keep the record on this device only.
+                        let skipped = envelope.error.code == "TELEMETRY_BEFORE_CONSENT" ? [record.id] : unsent.map(\.id)
+                        journal.withheld = (journal.withheld ?? []).union(skipped); save()
+                        continue
+                    }
                     guard receipt.clientPlayId == record.id, receipt.roundId == record.roundId, receipt.catalogSha256 == record.catalogSha256 else {
                         throw SolfegeError.transport("저장 확인 응답이 연습 기록과 다릅니다.")
                     }
                     try Task.checkCancellation(); journal.synced.insert(record.id); save()
                 }
-                syncMessage = pending == 0 ? "서버 저장 완료" : "\(pending)개 기록이 기기에 보관돼요. 저장 재시도를 눌러 주세요."
+                syncMessage = journal.withheld?.isEmpty == false && pending == 0 ? "분석 정보 전송에 동의하지 않아 기록은 이 기기에만 보관돼요."
+                    : pending == 0 ? "서버 저장 완료" : "\(pending)개 기록이 기기에 보관돼요. 저장 재시도를 눌러 주세요."
             } catch {
                 if !(error is CancellationError) { syncMessage = "기기 저장 완료 · 서버 저장 대기 \(pending)개. \(error.localizedDescription)" }
             }

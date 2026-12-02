@@ -23,8 +23,29 @@ import FirebasePerformance
               Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil else { return }
         FirebaseApp.configure()
         enabled = true
+        apply(enabled: false)
         HTTPInstrumentation.begin = { request in networkMetric(for: request) }
         HangDetector.shared.start { duration in Telemetry.hang(duration) }
+    }
+
+    // MARK: Consent
+
+    /// The signed-in account's `telemetry_enabled` (`me/consents/`). Off when undecided,
+    /// declined, offline, signed out or switching accounts; nothing is queued for later.
+    private(set) static var allowed = false
+    private static var usage: Bool { enabled && allowed }
+    private static var diagnostics: Bool { enabled && allowed }
+
+    /// Info.plist starts Analytics, Crashlytics and Performance off, so nothing is sent before
+    /// a choice. Turning it off stops collection from this call on and drops unsent crash reports.
+    static func apply(enabled value: Bool) {
+        allowed = value
+        guard enabled else { return }
+        Analytics.setAnalyticsCollectionEnabled(value)
+        Performance.sharedInstance().isDataCollectionEnabled = value
+        if !value { traces = [:] }   // dropped unstopped, so nothing is sent
+        Crashlytics.crashlytics().setCrashlyticsCollectionEnabled(value)
+        if !value { Crashlytics.crashlytics().deleteUnsentReports() }
     }
 
     // MARK: Feature usage
@@ -37,26 +58,25 @@ import FirebasePerformance
 
     static func screen(_ name: String) {
         screen = name
-        guard enabled else { return }
-        Analytics.logEvent(AnalyticsEventScreenView, parameters: [AnalyticsParameterScreenName: name, AnalyticsParameterScreenClass: "AppModel"])
-        Crashlytics.crashlytics().setCustomValue(name, forKey: "screen")
+        if usage { Analytics.logEvent(AnalyticsEventScreenView, parameters: [AnalyticsParameterScreenName: name, AnalyticsParameterScreenClass: "AppModel"]) }
+        if diagnostics { Crashlytics.crashlytics().setCustomValue(name, forKey: "screen") }
     }
 
     /// Counts one use of a feature. Parameter values are short fixed labels, never user input.
     static func feature(_ feature: Feature, _ parameters: [String: String] = [:]) {
-        guard enabled else { return }
+        guard usage else { return }
         Analytics.logEvent(feature.rawValue, parameters: parameters.merging(["screen": screen]) { value, _ in value })
     }
 
     static func login(signup: Bool) {
-        guard enabled else { return }
+        guard usage else { return }
         Analytics.logEvent(signup ? AnalyticsEventSignUp : AnalyticsEventLogin, parameters: [AnalyticsParameterMethod: "password"])
     }
 
     // MARK: Response time
 
     private static func networkMetric(for request: URLRequest) -> (Int?, Int) -> Void {
-        guard let url = request.url.flatMap(HTTPInstrumentation.metricURL),
+        guard usage, let url = request.url.flatMap(HTTPInstrumentation.metricURL),
               let metric = HTTPMetric(url: url, httpMethod: httpMethod(request.httpMethod)) else { return { _, _ in } }
         metric.requestPayloadSize = request.httpBody?.count ?? 0
         metric.start()
@@ -81,7 +101,7 @@ import FirebasePerformance
 
     /// Starts a named custom trace; a running trace with the same key is replaced.
     static func beginTrace(_ name: String, key: String? = nil) {
-        guard enabled else { return }
+        guard usage else { return }
         let key = key ?? name
         traces.removeValue(forKey: key)?.stop()
         traces[key] = Performance.startTrace(name: name)
@@ -98,7 +118,8 @@ import FirebasePerformance
     private static func hang(_ duration: TimeInterval) {
         let ms = Int((duration * 1000).rounded())
         let severity = ms >= 5000 ? "severe" : "hang"
-        Analytics.logEvent("app_hang", parameters: ["duration_ms": ms, "severity": severity, "screen": screen])
+        if usage { Analytics.logEvent("app_hang", parameters: ["duration_ms": ms, "severity": severity, "screen": screen]) }
+        guard diagnostics else { return }
         // Grouped in Crashlytics by domain and code; the custom keys say where it happened.
         let error = NSError(domain: "AppHang", code: ms >= 5000 ? 5000 : 2000, userInfo: [
             NSLocalizedDescriptionKey: "Main thread unresponsive for \(ms) ms on \(screen)"])

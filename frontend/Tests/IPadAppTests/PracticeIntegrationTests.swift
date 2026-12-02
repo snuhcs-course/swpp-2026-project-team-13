@@ -32,9 +32,10 @@ import SwiftUI
         XCTAssertEqual(model.session?.selfAssessment?.isCompleted,true)
         XCTAssertNil(model.session?.selfAssessmentSave); XCTAssertEqual(model.screen,.home)
     }
-    func testOnlyStartedPracticeReplacesTheSlotAndCompletionDoesNotRestoreAnOlderOne() async throws {
+    func testOneUnfinishedPracticeSurvivesARelaunchAndAnExplicitExitDiscardsIt() async throws {
         let scope = "practice-slot-" + UUID().uuidString
         let model = AppModel(demoScope: scope); model.demo = true
+        defer { try? LocalStore(scope: scope).removeAll() }
         await model.connect(); XCTAssertNil(model.error)
         XCTAssertNil(model.resumablePractice)
         let question = try XCTUnwrap(model.questions.first)
@@ -43,38 +44,40 @@ import SwiftUI
         await model.start(); model.player.pause(); XCTAssertNil(model.error)
         let first = try XCTUnwrap(model.resumablePractice)
 
+        // Browsing and preparing another problem keeps the draft.
         model.navigate(.home); model.navigate(.practiceLevels)
         model.selectPracticeLevel(.level2)
         XCTAssertEqual(model.screen, .practiceQuestions)
-        model.navigate(.classical)
         await model.choose(question.id, mode: .practice); await model.begin()
-        XCTAssertEqual(model.resumablePractice?.id, first.id, "Browsing and preparing must preserve handwriting")
-        // Foregrounding a newly prepared problem must also preserve the old slot.
+        XCTAssertEqual(model.resumablePractice?.id, first.id)
         await model.foregroundAgain(); XCTAssertNil(model.error)
+        // Starting another Practice replaces the unfinished one; it never reaches history.
         await model.start(); model.player.pause(); XCTAssertNil(model.error)
         let second = try XCTUnwrap(model.resumablePractice)
         XCTAssertNotEqual(first.id, second.id)
-        XCTAssertFalse(model.canOpenHistoryRecord(first))
-        model.navigate(.history)
-        await model.open(first)
-        XCTAssertNotNil(model.error, "History must not bypass the single-slot rule")
-        XCTAssertEqual(model.session?.id, second.id); model.error = nil
+        XCTAssertFalse(model.history.contains { $0.id == first.id })
 
+        // Closing the app in the background is not an explicit exit: a relaunch reopens it.
         let restored = AppModel(demoScope: scope); restored.demo = true
-        await restored.connect(); XCTAssertEqual(restored.resumablePractice?.id, second.id)
-        await restored.open(try XCTUnwrap(restored.resumablePractice))
-        XCTAssertNil(restored.error); XCTAssertEqual(restored.screen, .exam)
-        await restored.submit(); XCTAssertNil(restored.error)
-        XCTAssertNil(restored.resumablePractice, "Submitted answers remain in history, outside the one draft slot")
-        await restored.savePracticeAssessment(completed: false); XCTAssertNil(restored.error)
-        XCTAssertNil(restored.resumablePractice)
-        await restored.savePracticeAssessment(completed: true); XCTAssertNil(restored.error)
-        XCTAssertNil(restored.resumablePractice)
-        let completed = AppModel(demoScope: scope); completed.demo = true
-        await completed.connect(); XCTAssertNil(completed.error)
-        XCTAssertNil(completed.resumablePractice, "Completing the current slot must not resurrect the older one")
-        XCTAssertTrue(completed.history.contains { $0.id == first.id }, "Learning history stays available")
-        completed.switchAccount(); XCTAssertNil(completed.practiceResumeId)
+        await restored.connect(); XCTAssertNil(restored.error)
+        XCTAssertEqual(restored.resumablePractice?.id, second.id)
+        XCTAssertEqual(restored.session?.id, second.id, "A relaunch reopens the unfinished Practice")
+        // The explicit exit discards it: nothing to restore, nothing in history.
+        XCTAssertTrue(restored.leaveWritingScreen(to: .home))
+        XCTAssertNil(restored.session); XCTAssertNil(restored.resumablePractice)
+        XCTAssertFalse(restored.history.contains { $0.id == second.id })
+        let after = AppModel(demoScope: scope); after.demo = true
+        await after.connect(); XCTAssertNil(after.error)
+        XCTAssertNil(after.resumablePractice); XCTAssertNil(after.session)
+
+        // A completed self-assessment is kept.
+        await after.choose(question.id, mode: .practice); await after.begin(); await after.start(); after.player.pause()
+        await after.submit(); XCTAssertNil(after.error)
+        let done = try XCTUnwrap(after.session?.id)
+        await after.savePracticeAssessment(completed: true); XCTAssertNil(after.error)
+        XCTAssertNil(after.resumablePractice)
+        XCTAssertTrue(after.history.contains { $0.id == done })
+        after.switchAccount(); XCTAssertNil(after.practiceResumeId)
     }
 
     func testPracticeSlotMigrationEmptyMarkerAndAccountIsolation() throws {

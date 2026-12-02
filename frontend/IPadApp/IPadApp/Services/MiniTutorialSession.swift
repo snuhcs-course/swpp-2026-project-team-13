@@ -34,8 +34,8 @@ import SwiftUI
     }
     var taskCaption: String? {
         guard kind == .rhythmPuzzle else { return nil }
-        if page == 3 { return !didTap ? "1. 강조된 조각을 터치해보세요." : !didDrag ? "2. 리듬 조각을 악보 빈칸에 끌어놓아보세요." : nil }
-        if page == 5 { return !tieMode ? "1. 타이 버튼을 터치해보세요." : !didConnect ? "2. 강조된 두 조각을 손가락으로 이어보세요." : "두 조각을 타이로 연결했어요." }
+        if page == 3 { return !didTap ? "1. 강조된 조각을 **터치**해보세요." : !didDrag ? "2. 리듬 조각을 악보 빈칸에 **끌어놓아**보세요." : nil }
+        if page == 5 { return !tieMode ? "1. **타이** 버튼을 터치해보세요." : !didConnect ? "2. 강조된 두 조각을 손가락으로 **이어**보세요." : "두 조각을 타이로 연결했어요." }
         return nil
     }
     var highlights: [TutorialTarget] {

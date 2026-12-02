@@ -172,8 +172,8 @@ struct WritingScreenFooter<Actions: View>: View {
                     if mode == .practice {
                         Button {} label: { Label("일시 정지", systemImage: "pause.fill") }.buttonStyle(SecondaryActionButton()).tutorialTarget(.playPause)
                     }
-                    Button {} label: { Label("다음 구간", systemImage: "forward.end.fill") }.buttonStyle(SecondaryActionButton()).frame(width: 150).tutorialTarget(.next)
-                    Button("답안 제출", action: {}).buttonStyle(PrimaryButton()).frame(width: 150).tutorialTarget(.submit)
+                    Button {} label: { Label("다음 구간", systemImage: "forward.end.fill") }.buttonStyle(SecondaryActionButton(minWidth: 110)).tutorialTarget(.next)
+                    Button("답안 제출", action: {}).buttonStyle(PrimaryButton(minWidth: 102)).tutorialTarget(.submit)
                 }
             }
         }.background(SolfegeTheme.background.ignoresSafeArea())

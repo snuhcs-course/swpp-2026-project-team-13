@@ -51,9 +51,21 @@ struct QuestionFilter: Equatable {
         get { if case .individual(let keys) = keySelection, keys.count == 1 { return keys.first }; return nil }
         set { keySelection = newValue.map { .individual([$0]) } ?? .all }
     }
-    init(key: KeySignature? = nil, meter: TimeSignature? = nil) {
+    init(key: KeySignature? = nil, meter: TimeSignature? = nil, sortOrder: SortOrder = .ascending) {
         keySelection = key.map { .individual([$0]) } ?? .all
         self.meter = meter
+        self.sortOrder = sortOrder
+    }
+    /// General Practice opens easiest first; the classical collection opens in question-number order.
+    static var practiceDefault: QuestionFilter { QuestionFilter(sortOrder: .ascending) }
+    static var classicalDefault: QuestionFilter { QuestionFilter(sortOrder: .questionNumber) }
+    /// "필터 초기화" clears the narrowing filters but keeps the list's own sort order.
+    mutating func resetNarrowing() { keySelection = .all; meter = nil }
+    /// Question-number order: named/imported exercises first, then the numbered bank by its number.
+    static func numberOrder(_ lhs: QuestionSummary, _ rhs: QuestionSummary) -> ComparisonResult {
+        let aBank = lhs.collection == "practice_bank", bBank = rhs.collection == "practice_bank"
+        if aBank != bBank { return aBank ? .orderedDescending : .orderedAscending }
+        return lhs.title.compare(rhs.title, options: [.numeric, .caseInsensitive])
     }
     var isActive: Bool { keySelection != .all || meter != nil }
 
@@ -65,12 +77,9 @@ struct QuestionFilter: Equatable {
             if sortOrder == .questionNumber {
                 // Imported/original named exercises come before the numbered bank.
                 // collection is supplied by the server; a title is not proof of AI origin.
-                let aBank = lhs.element.collection == "practice_bank"
-                let bBank = rhs.element.collection == "practice_bank"
-                if aBank != bBank { return !aBank }
                 // Titles contain the published question number. Numeric comparison
                 // keeps 2 before 10, including older titles without zero padding.
-                let order = lhs.element.title.compare(rhs.element.title, options: [.numeric, .caseInsensitive])
+                let order = Self.numberOrder(lhs.element, rhs.element)
                 return order == .orderedSame ? lhs.offset < rhs.offset : order == .orderedAscending
             }
             let a = lhs.element.difficultyScore.flatMap { $0.isFinite ? $0 : nil }

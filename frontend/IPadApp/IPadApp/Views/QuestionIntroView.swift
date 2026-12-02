@@ -66,7 +66,7 @@ struct QuestionIntroView: View {
                 KeyNameText(key:q.keySignature).frame(width:380)
                 Text("\(q.timeSignature.numerator)/\(q.timeSignature.denominator)박자").frame(width:340)
                     .accessibilityLabel("\(q.timeSignature.numerator)분의 \(q.timeSignature.denominator)박자")
-                TempoMark(bpm:tempo.bpm).frame(width:380)
+                TempoMark(setting:tempo).frame(width:380)
             }
             .font(.system(size:72,weight:.bold)).lineLimit(1).minimumScaleFactor(0.5)
             .foregroundStyle(cardInk).frame(height:106)
@@ -198,16 +198,16 @@ private struct KeyNameText: View {
     }
 }
 
-// Tempo is always written against a quarter note, as on the wireframe.
+// Tempo is written against the question's beat unit (quarter, dotted quarter, half, dotted half).
 private struct TempoMark: View {
-    let bpm: Int
+    let setting: TempoSetting
     var body: some View {
+        let note = TempoNoteGlyph(beatUnit:setting.beatUnit, height:71.8)
         HStack(alignment:.firstTextBaseline, spacing:14) {
-            StaffGlyphShape(glyph:.quarterNote).frame(width:24.531, height:71.7965)
-                .alignmentGuide(.firstTextBaseline) { $0.height-9 }
-            Text("= \(bpm)")
+            note.alignmentGuide(.firstTextBaseline) { $0.height-9 }
+            Text("= \(setting.bpm)")
         }
-        .accessibilityElement(children:.ignore).accessibilityLabel("4분음표 기준 템포 \(bpm)")
+        .accessibilityElement(children:.ignore).accessibilityLabel("\(TempoNoteGlyph.spokenName(setting.beatUnit)) 기준 템포 \(setting.bpm)")
     }
 }
 

@@ -84,8 +84,7 @@ struct ExamResultView: View {
         ZStack {
             Text("시험 결과").font(.system(size:22,weight:.bold)).foregroundStyle(SolfegeTheme.ink)
             HStack {
-                Button { stop(release:true); model.navigate(model.resultLibraryScreen) } label: { Label(model.resultFromHistory ? "연습 기록" : "홈",systemImage:"chevron.left") }
-                    .accessibilityIdentifier("result-leave")
+                BackNavigationButton(title:model.resultFromHistory ? "연습 기록" : "홈",identifier:"result-leave") { stop(release:true); model.navigate(model.resultLibraryScreen) }
                 Spacer()
                 if model.demo { DemoBadge() }
             }
@@ -281,26 +280,20 @@ private struct ExamScoreImage: View {
     @ViewBuilder private func markView(_ mark: ReferenceAnnotation,crop: AnswerSystemCrop,size: CGSize) -> some View {
         if let box = crop.project(mark.bbox) {
             Canvas { context,_ in
-                if mark.style == "measure" {
+                if !mark.marksNotes {
                     let rect = CGRect(x:CGFloat(box.x)*size.width,y:CGFloat(box.y)*size.height,width:CGFloat(box.width)*size.width,height:CGFloat(box.height)*size.height)
-                    context.stroke(Path(roundedRect:rect,cornerRadius:5),with:.color(SolfegeTheme.danger),lineWidth:1.5)
+                    context.stroke(Path(roundedRect:rect,cornerRadius:5),with:.color(SolfegeTheme.errorMark),lineWidth:2)
                 } else {
+                    // Pitch and rhythm errors alike recolour the exact notes the server located.
+                    let transform = CGAffineTransform(a:size.width,b:0,c:0,d:size.height/CGFloat(crop.bounds.height),tx:0,ty:-CGFloat(crop.bounds.y)*size.height/CGFloat(crop.bounds.height))
                     for glyph in mark.glyphs {
-                        if mark.style == "glyph" {
-                            let raw = RhythmInk.path(glyph.commands.map { RhythmVectorCommand(op:$0.op,values:$0.values) })
-                            let transform = CGAffineTransform(a:size.width,b:0,c:0,d:size.height/CGFloat(crop.bounds.height),tx:0,ty:-CGFloat(crop.bounds.y)*size.height/CGFloat(crop.bounds.height))
-                            context.fill(raw.applying(transform),with:.color(SolfegeTheme.danger))
-                        } else if let projected = crop.project(glyph.bbox) {
-                            let y = CGFloat(projected.y+projected.height)*size.height+4
-                            var line = Path(); line.move(to:CGPoint(x:CGFloat(projected.x)*size.width-2,y:y))
-                            line.addLine(to:CGPoint(x:CGFloat(projected.x+projected.width)*size.width+2,y:y))
-                            context.stroke(line,with:.color(SolfegeTheme.danger),style:StrokeStyle(lineWidth:2,lineCap:.round))
-                        }
+                        let raw = RhythmInk.path(glyph.commands.map { RhythmVectorCommand(op:$0.op,values:$0.values) })
+                        context.fill(raw.applying(transform),with:.color(SolfegeTheme.errorMark))
                     }
                 }
             }.allowsHitTesting(false)
-            let target = targetBox(mark,crop:crop) ?? box
-            Button { onAnnotationTap(); selectedAnnotation = mark.id; if mark.style == "measure" { onMeasureTap?(mark.measure) } } label: { Color.clear.contentShape(Rectangle()) }
+            let target = mark.marksNotes ? (targetBox(mark,crop:crop) ?? box) : box
+            Button { onAnnotationTap(); selectedAnnotation = mark.id; if !mark.marksNotes { onMeasureTap?(mark.measure) } } label: { Color.clear.contentShape(Rectangle()) }
                 .buttonStyle(.plain)
                 .frame(width:max(24,CGFloat(target.width)*size.width),height:max(28,CGFloat(target.height)*size.height))
                 .position(x:CGFloat(target.x+target.width/2)*size.width,y:CGFloat(target.y+target.height/2)*size.height)

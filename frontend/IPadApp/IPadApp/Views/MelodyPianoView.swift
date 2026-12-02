@@ -34,6 +34,7 @@ final class MelodyPianoKeyboard: UIView {
         isMultipleTouchEnabled = true; isExclusiveTouch = true
         backgroundColor = UIColor(SolfegeTheme.ink)
         layer.cornerRadius = 14; clipsToBounds = true
+        contentMode = .redraw
         isAccessibilityElement = false
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -45,7 +46,9 @@ final class MelodyPianoKeyboard: UIView {
             self.solfege = solfege; self.reference = reference; setNeedsDisplay(); buildAccessibility()
         }
         if self.range != range { self.range = range; geometry = PianoGeometry(range:range); setNeedsDisplay() }
-        alpha = enabled ? 1 : 0.55
+        // Dim the keys inside the frame, not the whole view: a translucent view turned the dark
+        // separators and the rounded rim into light gaps against the page.
+        setNeedsDisplay()
     }
     override func layoutSubviews() { super.layoutSubviews(); buildAccessibility(); setNeedsDisplay() }
     override func didMoveToWindow() { super.didMoveToWindow(); if window == nil { releaseAll() } }
@@ -77,6 +80,14 @@ final class MelodyPianoKeyboard: UIView {
                 UIBezierPath(roundedRect:CGRect(x:frame.minX+6,y:frame.maxY-6,width:frame.width-12,height:3),cornerRadius:1.5).fill()
             }
         }
+        if !enabled {
+            UIColor(SolfegeTheme.background).withAlphaComponent(0.45).setFill()
+            UIBezierPath(rect:bounds).fill()
+        }
+        // One continuous dark rim follows the rounded corners, so no white key shows through
+        // where the 14pt clip cuts inside a key's 7pt corner.
+        let rim = UIBezierPath(roundedRect:bounds.insetBy(dx:1.5,dy:1.5),cornerRadius:12.5)
+        rim.lineWidth = 3; UIColor(SolfegeTheme.ink).setStroke(); rim.stroke()
     }
     private func hit(_ touch: UITouch) -> Int? {
         guard bounds.width > 0, bounds.height > 0 else { return nil }

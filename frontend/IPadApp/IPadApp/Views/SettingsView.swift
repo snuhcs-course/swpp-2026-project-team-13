@@ -3,11 +3,13 @@ import SwiftUI
 struct SettingsView: View {
     @ObservedObject var model: AppModel
     @State private var document: ServiceDocument?
+    @State private var webDocument: ConsentDocument?
     @State private var confirmingDeletion = false
     @State private var confirmingLogout = false
     @State private var confirmingReset = false
     @State private var didReset = false
     @State private var address = ""
+    @AppStorage(MenuKeySound.enabledKey) private var menuKeySound = true
     var body: some View {
         VStack(spacing:0) {
             AccountPageHeader(title:"설정") { model.navigate(.main) }
@@ -39,13 +41,44 @@ struct SettingsView: View {
                                 ForEach(model.instrumentVoices) { Text($0.title).tag($0.id) }
                             }.labelsHidden().pickerStyle(.menu).tint(SolfegeTheme.muted).accessibilityIdentifier("instrument-voice")
                         }.frame(minHeight:54)
+                        Divider()
+                        // Home and stairs keys only. Answer keyboards in games always sound.
+                        Toggle(isOn:$menuKeySound) {
+                            HStack(spacing:13) {
+                                Image(systemName:"speaker.wave.2").foregroundStyle(SolfegeTheme.muted).frame(width:22)
+                                Text("메뉴 건반 소리").font(.system(size:16))
+                            }
+                        }.tint(SolfegeTheme.violet).frame(minHeight:54).accessibilityIdentifier("menu-key-sound")
                     }
                     AccountGroup {
                         AccountSettingsRow(title:"미니게임 진행 상황 초기화",icon:"arrow.counterclockwise") { confirmingReset=true }
                     }
+                    // Optional analytics, stored with the account. Off stops collection at once.
+                    if let item = model.accountConsents?.telemetry {
+                        AccountGroup(title:"선택 정보 수집") {
+                            Toggle(isOn:Binding(get:{ model.accountConsents?.telemetryEnabled == true },
+                                                set:{ value in Task { await model.setTelemetry(value) } })) {
+                                HStack(spacing:13) {
+                                    Image(systemName:"chart.bar").foregroundStyle(SolfegeTheme.muted).frame(width:22)
+                                    VStack(alignment:.leading,spacing:2) {
+                                        Text(item.title).font(.system(size:16))
+                                        if let detail = item.description { Text(detail).font(.system(size:12)).foregroundStyle(SolfegeTheme.muted).fixedSize(horizontal:false,vertical:true) }
+                                    }
+                                }
+                            }.tint(SolfegeTheme.violet).frame(minHeight:54).disabled(model.savingConsents)
+                                .accessibilityIdentifier("telemetry-consent")
+                            if let url = item.documentUrl {
+                                Divider()
+                                AccountSettingsRow(title:"자세히 보기",icon:"info.circle") { webDocument = ConsentDocument(url:url) }
+                            }
+                        }
+                    }
                     AccountGroup(title:"안내") {
                         documentRow(.terms,icon:"doc.text"); Divider()
-                        documentRow(.privacy,icon:"hand.raised"); Divider()
+                        // The current policy (v2, with analytics) is published on the web; the bundled copy is v1.
+                        AccountSettingsRow(title:ServiceDocument.privacy.title,icon:"hand.raised") {
+                            if let url = try? ServiceInformation.load().privacyUrl { webDocument = ConsentDocument(url:url) } else { document = .privacy }
+                        }; Divider()
                         documentRow(.licenses,icon:"book"); Divider()
                         documentRow(.contact,icon:"envelope")
                     }
@@ -74,6 +107,7 @@ struct SettingsView: View {
             }.scrollBounceBehavior(.basedOnSize)
             }
         }.background(Color(red:0.985,green:0.985,blue:0.993)).foregroundStyle(SolfegeTheme.ink)
+            .sheet(item:$webDocument) { ConsentDocumentView(url:$0.url).ignoresSafeArea() }
             .sheet(item:$document) { selected in
                 if selected == .contact { SupportMessageView(model:model) }
                 else { PolicyInformationView(document:selected) }

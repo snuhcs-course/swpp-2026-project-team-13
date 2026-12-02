@@ -45,7 +45,7 @@ struct HomeView: View {
                                 LazyVStack(spacing: 0) {
                                     ForEach(visibleQuestions) { question in
                                         Button { Task { await model.choose(question.id, mode: .practice) } } label: {
-                                            PracticeBankRow(question: question,
+                                            PracticeBankRow(question: question, displayTitle: model.displayTitle(question),
                                                 completed: model.completedPracticeQuestionIDs.contains(question.id),
                                                 width: width, compact: compact)
                                         }.buttonStyle(.plain)
@@ -91,11 +91,11 @@ struct HomeView: View {
             Text(classical ? "클래식 · \(model.selectedComposer ?? "전체")" : model.selectedPracticeLevel.map { "Practice · \($0.title)" } ?? "Practice")
                 .font(.system(size: 22, weight: .bold)).accessibilityAddTraits(.isHeader)
             HStack {
-                Button { if classical { model.selectedComposer=nil } else { model.navigate(.practiceLevels) } } label: {
-                    HStack(spacing: 6) { Image(systemName: "chevron.left"); Text(classical ? "작곡가 선택" : "난이도 선택") }.frame(minHeight: 44)
-                }.accessibilityIdentifier("practice-bank-back")
+                BackNavigationButton(title: classical ? "작곡가 선택" : "난이도 선택", identifier: "practice-bank-back") {
+                    if classical { model.selectedComposer=nil } else { model.navigate(.practiceLevels) }
+                }
                 Spacer()
-            }.font(.system(size: 16)).foregroundStyle(SolfegeTheme.violet)
+            }
         }.padding(.horizontal, 28).frame(height: 72)
     }
     private var filterBar: some View {
@@ -176,7 +176,7 @@ struct HomeView: View {
             Button("완료된 문제 보기") { filter.wrappedValue.showCompleted = true }.buttonStyle(.bordered)
         } else {
             ContentUnavailableView("조건에 맞는 문제가 없어요", systemImage: "line.3.horizontal.decrease.circle")
-            Button("필터 초기화") { filter.wrappedValue.keySelection = .all; filter.wrappedValue.meter = nil }
+            Button("필터 초기화") { filter.wrappedValue.resetNarrowing() }
                 .buttonStyle(.bordered).accessibilityIdentifier("practice-filter-reset")
         }
     }
@@ -212,7 +212,7 @@ private struct PracticeBankColumns {
     }
 }
 private struct PracticeBankRow: View {
-    let question: QuestionSummary; let completed: Bool; let width: CGFloat; let compact: Bool
+    let question: QuestionSummary; let displayTitle: String; let completed: Bool; let width: CGFloat; let compact: Bool
     var body: some View {
         Group {
             if compact {
@@ -240,13 +240,13 @@ private struct PracticeBankRow: View {
     private var accessibilityDescription: String {
         let tempo = question.tempo ?? TempoDefaults.setting(for: question.timeSignature)
         let difficulty = question.difficultyScore.map { String(format: "%.1f", $0) } ?? "미정"
-        let parts = [question.title, completed ? "완료" : "", question.keySignature.label,
+        let parts = [displayTitle, completed ? "완료" : "", question.keySignature.label,
                      question.timeSignature.label, tempo.label, "난이도 " + difficulty]
         return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
     private var title: some View {
         HStack(spacing: 12) {
-            Text(question.title).font(.system(size: 18, weight: .medium)).foregroundStyle(SolfegeTheme.ink).lineLimit(1).minimumScaleFactor(0.8)
+            Text(displayTitle).font(.system(size: 18, weight: .medium)).foregroundStyle(SolfegeTheme.ink).lineLimit(1).minimumScaleFactor(0.8)
             if completed {
                 Label("완료", systemImage: "checkmark").font(.system(size: 12, weight: .medium)).foregroundStyle(SolfegeTheme.green)
                     .padding(.horizontal, 8).padding(.vertical, 5).background(SolfegeTheme.soft, in: RoundedRectangle(cornerRadius: 7)).fixedSize()
@@ -260,29 +260,15 @@ private struct PracticeBankRow: View {
     private var chevron: some View { Image(systemName: "chevron.right").font(.system(size: 17)).foregroundStyle(SolfegeTheme.violet) }
 }
 
-// Render the beat symbol as a vector so missing musical Unicode glyphs cannot
-// turn the tempo into a square. Dotted compound-meter beats retain their dot.
+// The beat unit uses the same engraved Leland note as the score, never a Unicode glyph.
 private struct PracticeTempoMark: View {
     let setting: TempoSetting
-    private var half: Bool { setting.beatUnit == "half" || setting.beatUnit == "dotted_half" }
     var body: some View {
+        let note = TempoNoteGlyph(beatUnit: setting.beatUnit, height: 25)
         HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Group {
-                if half { HalfNoteShape().fill(SolfegeTheme.ink, style: FillStyle(eoFill: true)) }
-                else { StaffGlyphShape(glyph: .quarterNote).fill(SolfegeTheme.ink) }
-            }.frame(width: 8.5, height: 25).alignmentGuide(.firstTextBaseline) { $0.height - 3 }
-            if setting.beatUnit.hasPrefix("dotted_") { Text("·").font(.system(size: 21, weight: .bold)) }
+            note.alignmentGuide(.firstTextBaseline) { $0.height - note.baselineOffset }
             Text("= \(setting.bpm)").font(.system(size: 20, weight: .medium)).monospacedDigit()
         }.foregroundStyle(SolfegeTheme.ink).lineLimit(1).minimumScaleFactor(0.75)
-    }
-    private struct HalfNoteShape: Shape {
-        func path(in rect: CGRect) -> Path {
-            var path = Path()
-            path.addEllipse(in: CGRect(x: 0, y: rect.height * 0.72, width: rect.width, height: rect.height * 0.28))
-            path.addEllipse(in: CGRect(x: rect.width * 0.17, y: rect.height * 0.79, width: rect.width * 0.66, height: rect.height * 0.14))
-            path.addRect(CGRect(x: rect.width * 0.85, y: 0, width: rect.width * 0.15, height: rect.height * 0.86))
-            return path
-        }
     }
 }
 

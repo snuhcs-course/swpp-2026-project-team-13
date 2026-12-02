@@ -31,6 +31,10 @@ import AudioToolbox
     }
     private var preparedAudio: [Int:SegmentAudio] = [:]
     private var audioLeadTicks = 0
+    private var scaleLeadTicks = 0
+    /// The key's scale always plays at one fixed tempo; the question keeps its own tempo.
+    private func bpm(_ index: Int, _ plan: PlaybackPlan) -> Double { index == 0 ? PlaybackPlan.scaleQuarterBpm : plan.tempoBpm }
+    private func leadTicks(_ index: Int) -> Int { index == 0 ? scaleLeadTicks : audioLeadTicks }
     private(set) var sequenceCreationCount = 0
     var loadedSegmentIndex: Int? { loadedIndex }
     private var main: MusicScore?
@@ -116,8 +120,9 @@ import AudioToolbox
         // As in the minigames, reserve output startup time before the first
         // MIDI event. A click at beat zero can be lost while I/O starts.
         audioLeadTicks = MelodyTimeline.ticks(milliseconds: MelodyTimeline.audioLeadMilliseconds, bpm: plan.tempoBpm)
+        scaleLeadTicks = MelodyTimeline.ticks(milliseconds: MelodyTimeline.audioLeadMilliseconds, bpm: PlaybackPlan.scaleQuarterBpm)
         scaleKey = scale.keySignature; scaleStartedAt = nil
-        scaleDuration = Double(scale.totalTicks)/480*60/Double(plan.tempoBpm)
+        scaleDuration = Double(scale.totalTicks)/480*60/PlaybackPlan.scaleQuarterBpm
         preparedAudio = [:]
         for i in 0...11 { preparedAudio[i] = try segmentAudio(index:i) }
         try rebuildAudioGraph()
@@ -159,13 +164,14 @@ import AudioToolbox
         let ticks = (through-from+1)*score.ticksPerMeasure
         let count = countIn(index:index)
         let prefix = count?.totalTicks ?? 0
-        let piano = events.map { MusicEvent(midi:$0.midi,onset:$0.onset+prefix+audioLeadTicks,duration:$0.duration) }
+        let lead = leadTicks(index)
+        let piano = events.map { MusicEvent(midi:$0.midi,onset:$0.onset+prefix+lead,duration:$0.duration) }
         let clicks = count.map { count in
             (0..<(count.measures*count.beatsPerMeasure)).map {
-                MusicEvent(midi:60,onset:$0*count.ticksPerBeat+audioLeadTicks,duration:min(40,count.ticksPerBeat))
+                MusicEvent(midi:60,onset:$0*count.ticksPerBeat+lead,duration:min(40,count.ticksPerBeat))
             }
         } ?? []
-        return SegmentAudio(piano:piano,clicks:clicks,ticks:ticks+prefix+audioLeadTicks)
+        return SegmentAudio(piano:piano,clicks:clicks,ticks:ticks+prefix+lead)
     }
     private func sequence(index: Int) throws -> PianoSequenceTransport {
         if loadedIndex == index, let transport { return transport }
@@ -173,7 +179,7 @@ import AudioToolbox
         // Seeking to another section must not detach a MusicSequence from a
         // live render graph. Reuse the same stopped tracks, as in the games.
         let count = countIn(index:index)
-        try transport.configure(piano:audio.piano,clicks:audio.clicks,totalTicks:audio.ticks,bpm:plan.tempoBpm,
+        try transport.configure(piano:audio.piano,clicks:audio.clicks,totalTicks:audio.ticks,bpm:bpm(index,plan),
                                 pianoVelocity:UInt8(noteVelocity),clickVelocity:UInt8(count?.velocity ?? 70),
                                 accentVelocity:UInt8(count?.accentVelocity ?? 110))
         loadedIndex = index
@@ -236,11 +242,12 @@ import AudioToolbox
                         let count = countIn(index:index)
                         let bars = index == 0 ? plan.scale.toMeasure-plan.scale.fromMeasure+1 : plan.steps[index-1].toMeasure-plan.steps[index-1].fromMeasure+1
                         let countTicks = count?.totalTicks ?? 0
-                        let seconds = Double(bars*score.ticksPerMeasure+countTicks) / 480 * 60 / Double(plan.tempoBpm)
-                        let countSeconds = Double(countTicks) / 480 * 60 / Double(plan.tempoBpm)
+                        let tempo = bpm(index,plan)
+                        let seconds = Double(bars*score.ticksPerMeasure+countTicks) / 480 * 60 / tempo
+                        let countSeconds = Double(countTicks) / 480 * 60 / tempo
                         // A segment paused part-way continues from where it stopped.
                         let offset = min(seconds, Double(cursor.segmentOffsetMs ?? 0) / 1000)
-                        let leadSeconds = Double(audioLeadTicks) / 480 * 60 / Double(plan.tempoBpm)
+                        let leadSeconds = Double(leadTicks(index)) / 480 * 60 / tempo
                         let startDelay = offset > 0 ? 0 : leadSeconds
                         // Saved offsets describe music, excluding startup silence.
                         // A genuine resume seeks past the lead, without adding it again.

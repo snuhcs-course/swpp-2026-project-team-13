@@ -88,11 +88,8 @@ private struct LevelTestHeader: View {
     let home: () -> Void
     var body: some View {
         HStack {
-            Button(action:home) {
-                HStack(spacing:6) { Image(systemName:"chevron.left").font(.system(size:17, weight:.semibold)); Text("홈") }
-                    .font(.system(size:17)).frame(minHeight:44)
-            }.buttonStyle(.plain).foregroundStyle(SolfegeTheme.violet)
-                .frame(width:140, alignment:.leading).accessibilityIdentifier("level-test-home")
+            BackNavigationButton(title:"홈",identifier:"level-test-home",action:home)
+                .frame(width:140, alignment:.leading)
             Spacer()
             Text(title).font(.system(size:20, weight:.bold)).accessibilityAddTraits(.isHeader)
             Spacer()
@@ -115,7 +112,7 @@ private struct LevelTestRaisedButton: ButtonStyle {
         configuration.label
             .foregroundStyle(.white)
             .background(RoundedRectangle(cornerRadius:radius).fill(isEnabled ? fill : SolfegeTheme.disabledText))
-            .offset(y:configuration.isPressed ? depth : 0)
+            .raisedPress(configuration.isPressed, depth:depth)
             .background(RoundedRectangle(cornerRadius:radius).fill(isEnabled ? ledge : SolfegeTheme.disabledText).offset(y:depth))
             .padding(.bottom,depth)
     }

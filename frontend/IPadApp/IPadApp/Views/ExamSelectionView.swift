@@ -7,9 +7,8 @@ struct ExamSelectionView: View {
         GeometryReader { geometry in
             VStack(spacing:0) {
                 HStack {
-                    Button { model.navigate(.main) } label: {
-                        HStack(spacing:6) { Image(systemName:"chevron.left"); Text("홈") }
-                    }.frame(width:88,alignment:.leading).accessibilityIdentifier("exam-selection-home")
+                    BackNavigationButton(title:"홈",identifier:"exam-selection-home") { model.navigate(.main) }
+                        .frame(width:88,alignment:.leading)
                     Spacer(); Text("Exam").font(.system(size:22,weight:.bold)).foregroundStyle(SolfegeTheme.ink); Spacer()
                     Color.clear.frame(width:88,height:44).accessibilityHidden(true)
                 }.foregroundStyle(SolfegeTheme.violet).padding(.horizontal,28).frame(height:58)
@@ -37,8 +36,8 @@ struct ExamSelectionView: View {
                     }
                     Spacer(minLength:24)
                     VStack(alignment:.leading,spacing:6) {
-                        Text("어려운 문제일수록 유리한 레이팅 보정이 적용됩니다.")
-                        Text("선택한 문제는 변경할 수 없습니다.")
+                        Text("어려운 문제를 고를수록 레이팅이 조금 더 유리하게 보정돼요.")
+                        Text("한 번 고른 문제는 바꿀 수 없어요.")
                     }.font(.system(size:13)).foregroundStyle(SolfegeTheme.muted)
                 }.padding(.horizontal,40).padding(.top,40).padding(.bottom,42)
             }.background(.white).foregroundStyle(SolfegeTheme.ink)
@@ -84,6 +83,7 @@ private struct ExamRaisedCardStyle: ButtonStyle {
             .background(SolfegeTheme.violet,in:RoundedRectangle(cornerRadius:28))
             .padding(.bottom,configuration.isPressed ? 1 : 6)
             .background(SolfegeTheme.deepViolet,in:RoundedRectangle(cornerRadius:28))
-            .offset(y:configuration.isPressed ? 5 : 0)
+            .raisedPress(configuration.isPressed, depth:5)
+            .animation(.easeOut(duration:0.08), value:configuration.isPressed)
     }
 }

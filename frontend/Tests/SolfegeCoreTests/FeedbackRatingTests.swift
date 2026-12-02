@@ -47,6 +47,11 @@ import FoundationNetworking
         XCTAssertFalse(ReferenceGlyphCommand(op:"A",values:[]).isValid)
         XCTAssertFalse(ReferenceGlyphCommand(op:"L",values:[Double.nan,0.2]).isValid)
         XCTAssertFalse(ReferenceAnnotation(id:"ai-1",measure:9,style:"measure",message:"오류",bbox:box,glyphs:[]).isValid)
-        XCTAssertFalse(ReferenceAnnotation(id:"ai-1",measure:1,style:"glyph",message:"오류",bbox:box,glyphs:[]).isValid)
+        // A precise style without located notes is kept, but only as a whole-measure mark.
+        let unlocated = ReferenceAnnotation(id:"ai-1",measure:1,style:"glyph",message:"오류",bbox:box,glyphs:[])
+        XCTAssertTrue(unlocated.isValid); XCTAssertFalse(unlocated.marksNotes)
+        // Rhythm errors colour their notes like pitch errors instead of underlining them.
+        XCTAssertTrue(ReferenceAnnotation(id:"ai-2",measure:2,style:"underline",message:"리듬",bbox:box,glyphs:[glyph]).marksNotes)
+        XCTAssertFalse(ReferenceAnnotation(id:"ai-3",measure:2,style:"measure",message:"마디",bbox:box,glyphs:[glyph]).marksNotes)
     }
 }

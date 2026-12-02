@@ -152,7 +152,7 @@ struct MelodyRunView: View {
                 setProgress
                 playHeader
             if game.page == .playing && !game.awaitingStart && game.phase != .input { ProgressView(value:min(1,max(0,game.progress))).tint(SolfegeTheme.violet) }
-                ScrollView(.vertical,showsIndicators:true) { playNotation }.frame(maxHeight:.infinity)
+                ScrollView(.vertical,showsIndicators:true) { playNotation }.scrollBounceBehavior(.basedOnSize).frame(maxHeight:.infinity)
                 playFeedbackRow
                 playKeyboard(height:geometry.size.height)
                 playActions

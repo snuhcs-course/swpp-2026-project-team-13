@@ -108,6 +108,30 @@ import XCTest
         XCTAssertEqual(relaunched.profile, fixture.user); XCTAssertEqual(relaunched.history.first?.id, saved.id)
     }
 
+    func testSignupSendsVersionedConsentsAndAnalyticsStaysOffWhenDeclined() async throws {
+        let fixture = SignupFixture(); defer { fixture.cleanup() }
+        let model = fixture.model(); model.openSignup()
+        await model.signup(username: "student01", displayName: "청음 연습생", password: "quiet-lantern-48", ageConfirmed: true, consents: [
+            "terms": ConsentChoice(version: "terms-ko-2026-12-07-v1", accepted: true),
+            "privacy": ConsentChoice(version: "privacy-ko-2026-12-07-v2", accepted: true),
+            "telemetry": ConsentChoice(version: "analytics-diagnostics-v1", accepted: false)])
+        XCTAssertNil(model.error); XCTAssertTrue(model.connected)
+        let consents = try XCTUnwrap(fixture.signupBody?["consents"] as? [String: [String: Any]])
+        XCTAssertEqual(consents["privacy"]?["version"] as? String, "privacy-ko-2026-12-07-v2")
+        XCTAssertEqual(consents["telemetry"]?["accepted"] as? Bool, false)
+        XCTAssertEqual(fixture.signupBody?["age_over_14"] as? Bool, true)
+        XCTAssertFalse(Telemetry.allowed, "Declined or unknown analytics never collects")
+    }
+
+    func testAChangedPolicyVersionAsksToReadItAgain() async throws {
+        let fixture = SignupFixture(); defer { fixture.cleanup() }
+        fixture.outcomes = [(409, "POLICY_VERSION_CHANGED", [], nil)]
+        let model = fixture.model(); model.openSignup()
+        await signup(model)
+        XCTAssertFalse(model.connected)
+        XCTAssertTrue(model.error?.contains("바뀌었어요") == true, model.error ?? "")
+    }
+
     func testPasswordIsNeverStoredLocally() async throws {
         let fixture = SignupFixture(); defer { fixture.cleanup() }
         let model = fixture.model(); await signup(model)

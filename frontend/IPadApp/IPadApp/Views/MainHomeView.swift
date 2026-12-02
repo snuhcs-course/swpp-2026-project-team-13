@@ -22,7 +22,8 @@ struct MainHomeView: View {
     // Startup also has no connection yet, so only a finished attempt counts as offline.
     private var offline: Bool { !model.connected && !model.authenticating }
     private var locked: Bool { model.busy || model.authenticating }
-    private var resumable: SessionRecord? { model.connected ? model.resumablePractice : nil }
+    // Writing, grading and an unseen result are one unfinished Exam: the Exam key says so.
+    private var examInProgress: Bool { model.connected && model.examNeedsAttention }
 
     var body: some View {
         GeometryReader { proxy in
@@ -44,6 +45,8 @@ struct MainHomeView: View {
         }
         .background(SolfegeTheme.soft.ignoresSafeArea())
         .task(id: model.profile?.id) { model.loadDailyStreak() }
+        .task(id: model.selectedVoice) { MenuKeySound.shared.prepare() }
+        .task(id: model.profile?.id) { await model.refreshExamProgress() }
     }
 
     private var topBar: some View {
@@ -86,8 +89,6 @@ struct MainHomeView: View {
     @ViewBuilder private var notice: some View {
         if offline {
             noticeCard(title: "학습 공간에 연결해 주세요", detail: "인터넷 연결을 확인한 뒤 다시 시도해 주세요.", action: "설정 열기", id: "home-open-settings") { model.navigate(.settings) }
-        } else if let record = resumable {
-            noticeCard(title: "풀던 문제 이어서 하기", detail: record.attempt.question.title, action: "계속하기", id: "home-resume") { Task { await model.open(record) } }
         }
     }
     private func noticeCard(title: String, detail: String, action: String, id: String, perform: @escaping () -> Void) -> some View {
@@ -122,6 +123,10 @@ struct MainHomeView: View {
         let detail: Color = unavailable ? SolfegeTheme.softInk : entry.accent ? .white : SolfegeTheme.muted
         let streak = model.dailyStreakCount()
         return Button {
+            // Menu feedback, not answer input: F·G·A·B from the left, in the chosen instrument.
+            if let index = entries.firstIndex(where: { $0.id == entry.id }), MenuKeySound.homeNotes.indices.contains(index) {
+                MenuKeySound.shared.play(MenuKeySound.homeNotes[index])
+            }
             switch entry.action {
             case .open(let screen): model.navigate(screen)
             case .recommendedExam: Task { await model.startRecommendedExam() }
@@ -143,7 +148,15 @@ struct MainHomeView: View {
                                      text: unavailable ? SolfegeTheme.softInk : SolfegeTheme.deepViolet)
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(entry.title).font(.system(size: large ? 30 : 24, weight: .heavy, design: .rounded)).foregroundStyle(title).lineLimit(2).minimumScaleFactor(0.8)
+                    HStack(alignment: .center, spacing: 10) {
+                        Text(entry.title).font(.system(size: large ? 30 : 24, weight: .heavy, design: .rounded)).foregroundStyle(title).lineLimit(2).minimumScaleFactor(0.8)
+                        if entry.id == "exam", examInProgress, !unavailable {
+                            Text("진행 중").font(.system(size: large ? 14 : 13, weight: .bold)).foregroundStyle(SolfegeTheme.deepViolet)
+                                .lineLimit(1).fixedSize()
+                                .padding(.horizontal, 10).padding(.vertical, 5).background(.white, in: Capsule())
+                                .accessibilityIdentifier("home-exam-in-progress")
+                        }
+                    }
                     Text(entry.inDevelopment ? entry.detail : unavailable ? "연결 후 사용할 수 있어요" : !entry.needsServer && offline ? "Memory run은 연결 없이 할 수 있어요" : entry.detail)
                         .font(.system(size: large ? 15 : 14)).foregroundStyle(detail).fixedSize(horizontal: false, vertical: true)
                 }

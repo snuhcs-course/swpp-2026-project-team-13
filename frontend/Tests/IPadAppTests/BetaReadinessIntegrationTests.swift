@@ -3,36 +3,39 @@ import SwiftUI
 @testable import IPadApp
 
 @MainActor final class BetaReadinessIntegrationTests: XCTestCase {
-    func testSubmittedPracticeCanBeReviewedFromHistoryWithoutReopeningCompletedEdits() async throws {
+    func testLeavingSelfAssessmentDiscardsThePracticeAndCompletedOnesAreReadOnlyHistory() async throws {
         let scope="beta-history-"+UUID().uuidString
         let model=AppModel(demoScope:scope); model.demo=true
         defer { model.player.pause(); try? LocalStore(scope:scope).removeAll() }
         await model.connect()
         let question=try XCTUnwrap(model.questions.first?.id)
+        let month=ActivityCalendar.monthKey(Date())
         await model.choose(question,mode:.practice); await model.begin(); await model.start(); model.player.pause(); await model.submit()
         XCTAssertNil(model.error)
-        let submitted=try XCTUnwrap(model.session?.id)
+        let abandoned=try XCTUnwrap(model.session?.id)
+        XCTAssertEqual(model.resumablePractice?.id,abandoned)
+        XCTAssertTrue(model.practiceReviewNeedsExitConfirmation)
+        // Leaving before the self-assessment is complete discards the whole Practice.
+        model.leavePracticeReview()
         XCTAssertNil(model.resumablePractice)
-        await model.refreshActivity(month:ActivityCalendar.monthKey(Date()))
-        let item=try XCTUnwrap(model.accountActivity?.records.first { $0.id == submitted })
-        XCTAssertFalse(item.completed)
-        // A new unsubmitted problem may replace the slot, never the submitted answer.
-        model.navigate(.home)
-        await model.choose(question,mode:.practice); await model.begin()
-        model.navigate(.history); await model.openActivityRecord(item)
-        XCTAssertNil(model.error); XCTAssertEqual(model.screen,.result)
-        XCTAssertTrue(model.resultFromHistory); XCTAssertFalse(model.resultIsReadOnly)
+        XCTAssertFalse(model.history.contains { $0.id == abandoned })
+        await model.refreshActivity(month:month)
+        XCTAssertFalse(model.accountActivity?.records.contains { $0.id == abandoned && model.showsInHistory($0) } ?? false)
+
+        await model.choose(question,mode:.practice); await model.begin(); await model.start(); model.player.pause(); await model.submit()
+        let done=try XCTUnwrap(model.session?.id)
         model.togglePracticeError(measure:1,type:.pitch)
         let finished=await model.finishPracticeAssessment()
-        XCTAssertTrue(finished); XCTAssertEqual(model.screen,.history)
-        await model.openActivityRecord(item)
-        XCTAssertTrue(model.resultIsReadOnly)
-        let before=model.session?.selfAssessment
-        model.togglePracticeError(measure:2,type:.rhythm)
-        await model.savePracticeAssessment(completed:false)
-        XCTAssertNil(model.session?.practiceEdits)
-        XCTAssertEqual(model.session?.selfAssessment?.revision,before?.revision)
+        XCTAssertTrue(finished); XCTAssertNil(model.error)
+        await model.refreshActivity(month:month)
+        let item=try XCTUnwrap(model.accountActivity?.records.first { $0.id == done })
+        XCTAssertTrue(item.completed); XCTAssertTrue(model.showsInHistory(item))
+        model.navigate(.history); await model.openActivityRecord(item)
+        XCTAssertNil(model.error); XCTAssertEqual(model.screen,.result)
+        XCTAssertTrue(model.resultFromHistory); XCTAssertTrue(model.resultIsReadOnly)
+        XCTAssertFalse(model.practiceReviewNeedsExitConfirmation)
         model.leavePracticeReview(); XCTAssertEqual(model.screen,.history)
+        XCTAssertTrue(model.history.contains { $0.id == done }, "Completed Practice stays in history")
     }
 
     func testResetClearsOnlyTheCurrentMinigameStairs() async throws {

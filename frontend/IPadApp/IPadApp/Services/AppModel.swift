@@ -5,11 +5,18 @@ import PencilKit
     enum Screen: String { case main, home, practiceLevels, practiceQuestions, recommendingExam, examSelection, levelTest, question, exam, result, history, profile, settings, minigames, classical, dailyTraining }
     @Published var screen: Screen = .main { didSet { if oldValue != screen { Telemetry.screen(screen.rawValue) } } }
     @Published var profile: UserProfile?
-    @Published var questions: [QuestionSummary] = []
+    @Published var questions: [QuestionSummary] = [] { didSet { practiceNames = PracticeDisplayName.names(for: questions) } }
+    @Published private(set) var practiceNames: [UUID: String] = [:]
+    /// Classical keeps its piece title; general Practice shows "Level N-M".
+    func displayTitle(questionId: UUID, collection: String?, title: String) -> String {
+        collection == "classical" ? title : practiceNames[questionId] ?? title
+    }
+    func displayTitle(_ question: Question) -> String { displayTitle(questionId: question.id, collection: question.collection, title: question.title) }
+    func displayTitle(_ question: QuestionSummary) -> String { displayTitle(questionId: question.id, collection: question.collection, title: question.title) }
     // Each level has its own keys and meters, so a filter never carries over to another level.
-    @Published var selectedPracticeLevel: PracticeLevel? { didSet { if oldValue != selectedPracticeLevel { practiceFilter = QuestionFilter() } } }
-    @Published var practiceFilter = QuestionFilter()
-    @Published var classicalFilter = QuestionFilter()
+    @Published var selectedPracticeLevel: PracticeLevel? { didSet { if oldValue != selectedPracticeLevel { practiceFilter = QuestionFilter.practiceDefault } } }
+    @Published var practiceFilter = QuestionFilter.practiceDefault
+    @Published var classicalFilter = QuestionFilter.classicalDefault
     var completedPracticeQuestionIDs: Set<UUID> {
         Set((questions+classicalQuestions).filter { $0.practiceCompleted == true }.map(\.id)).union(history.filter {
             $0.attempt.studyMode == .practice && $0.attempt.status == "submitted" && $0.selfAssessment?.isCompleted == true
@@ -26,7 +33,7 @@ import PencilKit
     @Published var classicalLoaded = false
     @Published var classicalHasNextPage = false
     private var classicalPage = 0
-    @Published var selectedComposer: String? { didSet { if oldValue != selectedComposer { classicalFilter=QuestionFilter() } } }
+    @Published var selectedComposer: String? { didSet { if oldValue != selectedComposer { classicalFilter=QuestionFilter.classicalDefault } } }
     @Published var selectedQuestion: Question?
     @Published var selectedMode: StudyMode = .practice
     @Published var session: SessionRecord?
@@ -36,6 +43,9 @@ import PencilKit
         resultFromHistory && (session?.attempt.studyMode == .practice ? session?.selfAssessment?.isCompleted == true : true)
     }
     @Published var accountActivity: AccountActivity?
+    // History keeps the month and filter while a record's result is open; an account change resets them.
+    @Published var historyMonth = Date()
+    @Published var historyFilter = "전체"
     @Published var activityLoading = false
     @Published var activityError: String?
     @Published var showingAIConsent = false
@@ -104,6 +114,7 @@ import PencilKit
     private var sessionOnlyToken: (origin: String, token: String)?
     private static let accountUsedKey = "sori.accountUsed"
     private var store: LocalStore?
+    private var launchRestoreDone = false
     private var clock = AdvisoryClock()
     @Published private var saveFailed = false
     var isLocked: Bool { !connected || authenticating || session?.frozen == true || session?.attempt.status != "in_progress" || drawingMissing || saveFailed }
@@ -132,6 +143,17 @@ import PencilKit
     func canOpenHistoryRecord(_ record: SessionRecord) -> Bool {
         !record.canResumePractice || record.id == practiceResumeId
     }
+    /// An Exam that is being written, graded, retried or whose result was never opened.
+    var unfinishedExam: SessionRecord? { history.filter { $0.blocksNewExam }.last }
+    /// Writing, grading or an unseen result here, or on the server (another device included).
+    var examNeedsAttention: Bool { unfinishedExam != nil || examProgress?.requiresAttention == true }
+    /// History lists finished work only: completed self-assessment, or an Exam result already seen.
+    func showsInHistory(_ item: AccountActivityRecord) -> Bool {
+        guard item.completed else { return false }
+        if item.mode == "practice" { return !discardedPractice.contains(item.id) }
+        return history.first(where: { $0.id == item.id })?.awaitsResultView != true
+    }
+    private var discardedPractice: Set<UUID> { store?.discardedPractice() ?? [] }
     func selectPracticeLevel(_ level: PracticeLevel) {
         selectedPracticeLevel = level
         navigate(.practiceQuestions)
@@ -200,12 +222,14 @@ import PencilKit
         operationGeneration = UUID(); busy = false; pollGeneration = UUID()
         api = nil; store = nil; profile = nil; questions = []; history = []; session = nil; practiceResumeId = nil; resultFromHistory = false
         accountActivity = nil; activityError = nil; activityLoading = false; activityRequest = UUID()
+        historyMonth = Date(); historyFilter = "전체"
         consentState = nil; showingAIConsent = false; acceptingAIConsent = false; checkingAIConsent = false; consentContinuation = nil; aiConsentError = nil
         classicalQuestions = []; classicalLoaded = false; classicalPage = 0; classicalHasNextPage = false; selectedComposer = nil; selectedPracticeLevel = nil; recommendedExam = nil
         examOffer = nil; levelTest = nil; levelTestDetail = false; selectedQuestion = nil; template = nil; submittedImage = nil; mainScore = nil
         correctScoreImage = nil; correctScoreError = nil; prepared = false; connected = false
         waitingSince = nil; error = nil; screen = .main; daily = DailyTrainingState()
         authenticating = false; logoutNeedsConfirmation = false; logoutFailure = nil; pendingLocalLogout = nil
+        examProgress = nil; applyTelemetry(nil)
     }
     private func saveConnection() {
         let defaults = UserDefaults.standard
@@ -237,6 +261,9 @@ import PencilKit
         let list = try await PracticeQuestionList.load { try await candidate.questions(page:$0) }
         guard current() else { throw CancellationError() }
         questions = list.questions; page = list.lastPage; hasNextPage = false; screen = destination
+        // Analytics follows this account's choice before anything else is reported.
+        await refreshAccountConsents()
+        if !local.pendingDiscards().isEmpty { Task { await self.sendPendingDiscards() } }
     }
     func connect(token: String? = nil, destination: Screen = .main) async {
         authentication.cancel(); clearUserState(); saveConnection()
@@ -267,6 +294,16 @@ import PencilKit
             }
         } catch { if authentication.matches(ticket) { report(error) } }
         if !authentication.matches(ticket), authentication.ticket == nil { authenticating = false }
+        // The connection is finished here; the deferred reset would come too late for the restore.
+        if authentication.matches(ticket) { authenticating = false }
+        await restoreClosedPractice(destination: destination)
+    }
+    /// The system may close the app while a Practice is in the background. That is not an
+    /// explicit exit, so the next launch returns to the same Practice instead of discarding it.
+    private func restoreClosedPractice(destination: Screen) async {
+        guard destination == .main, !launchRestoreDone, connected, !authenticating else { return }
+        launchRestoreDone = true
+        if let record = resumablePractice { await open(record) }
     }
     func login(username: String, password: String, keepSignedIn: Bool = true) async {
         guard let base = URL(string: server), let origin = Origin(base) else { report(SolfegeError.configuration("API 주소를 확인해 주세요.")); return }
@@ -334,7 +371,75 @@ import PencilKit
         guard !Task.isCancelled, server == requested else { return }
         checkedUsername = (requested, username, status)
     }
-    func signup(username: String, displayName: String, password: String, ageConfirmed: Bool = false) async {
+    // MARK: Service consents (terms, privacy, optional analytics)
+
+    /// The signup checklist's server items. Empty until loaded; `consentRequirementsLegacy`
+    /// means the server predates versioned consents and only takes `age_over_14`.
+    @Published private(set) var consentRequirements: [ConsentRequirement] = []
+    @Published private(set) var consentRequirementsLegacy = false
+    @Published private(set) var consentRequirementsError: String?
+    /// Bumped when the server says the published items changed; the signup form reloads them.
+    @Published private(set) var consentReloadToken = 0
+    /// The signed-in account's choices. Nil for the demo, older servers and while loading.
+    @Published private(set) var accountConsents: AccountConsents?
+    @Published private(set) var savingConsents = false
+    /// An existing account that has not accepted the current required items yet.
+    var needsServiceConsent: Bool { accountConsents?.needsRequiredConsent == true && connected && !demo }
+
+    func loadConsentRequirements() async {
+        let requested = server
+        guard !demo, let base = URL(string: requested), let client = try? HTTPExamAPI(base: base, session: httpSession) else { return }
+        consentRequirementsError = nil
+        do {
+            let value = try await client.consentRequirements()
+            guard server == requested else { return }
+            consentRequirements = value.items; consentRequirementsLegacy = false
+        } catch SolfegeError.server(404, _, _) {
+            guard server == requested else { return }
+            consentRequirements = []; consentRequirementsLegacy = true
+        } catch {
+            guard server == requested, !(error is CancellationError) else { return }
+            consentRequirementsError = "동의 항목을 불러오지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요."
+        }
+    }
+    func refreshAccountConsents() async {
+        guard !demo, let api, let store else { applyTelemetry(nil); return }
+        do {
+            let value = try await api.accountConsents()
+            guard self.store === store else { return }
+            applyTelemetry(value)
+        } catch {
+            // Unknown means off: never collect on a guess. Older servers have no consents.
+            guard self.store === store else { return }
+            applyTelemetry(nil)
+        }
+    }
+    private func applyTelemetry(_ value: AccountConsents?) {
+        accountConsents = value
+        Telemetry.apply(enabled: value?.telemetryEnabled == true)
+    }
+    @discardableResult func saveConsents(_ choices: [String: ConsentChoice]) async -> Bool {
+        guard let api, let store, !savingConsents else { return false }
+        savingConsents = true; defer { savingConsents = false }
+        do {
+            let value = try await api.saveConsents(choices)
+            guard self.store === store else { return false }
+            applyTelemetry(value); return true
+        } catch {
+            guard self.store === store else { return false }
+            if case SolfegeError.server(409, let envelope?, _) = error, envelope.error.code == "POLICY_VERSION_CHANGED" {
+                await refreshAccountConsents()
+                self.error = "안내 내용이 바뀌었어요. 바뀐 내용을 확인한 뒤 다시 선택해 주세요."
+            } else { report(error) }
+            return false
+        }
+    }
+    func setTelemetry(_ accepted: Bool) async {
+        guard let item = accountConsents?.telemetry else { return }
+        await saveConsents([item.kind: ConsentChoice(version: item.version, accepted: accepted)])
+    }
+
+    func signup(username: String, displayName: String, password: String, ageConfirmed: Bool = false, consents: [String: ConsentChoice] = [:]) async {
         guard ageConfirmed else { report(SolfegeError.configuration("이번 베타는 만 14세 이상만 참여할 수 있어요. 연령 확인 항목을 확인해 주세요.")); return }
         guard let base = URL(string: server), let origin = Origin(base) else { report(SolfegeError.configuration("API 주소를 확인해 주세요.")); return }
         if let deadline = signupDeadlines[origin.key], deadline > Date() { signupRetryUntil = deadline; return }
@@ -347,8 +452,10 @@ import PencilKit
         do {
             let client = try HTTPExamAPI(base: base, session: httpSession)
             client.isCurrent = { [weak self] in self?.authentication.matches(ticket) == true }
-            let result = try await client.signup(username: username, displayName: displayName, password: password,ageConfirmed:ageConfirmed)
+            let result = try await client.signup(username: username, displayName: displayName, password: password,ageConfirmed:ageConfirmed,consents:consents)
             guard authentication.accept(result.accessToken, for: ticket) else { return }
+            // The server stored the form's choices with the account; apply them before any event.
+            Telemetry.apply(enabled: consents[ConsentRequirement.telemetryKind]?.accepted == true)
             Telemetry.login(signup: true)
             uncertainSignup = nil; signupDeadlines[origin.key] = nil; signupRetryUntil = nil; showingSignup = false
             try TokenVault.save(result.accessToken, server: base.absoluteString); sessionOnlyToken = nil
@@ -371,6 +478,11 @@ import PencilKit
         case "USERNAME_TAKEN", "VALIDATION_ERROR":
             signupFieldErrors = envelope.error.fields
             if envelope.error.fields.isEmpty { report(error) }
+        case "POLICY_VERSION_CHANGED", "SERVICE_CONSENT_REQUIRED":
+            // A newer document was published while the form was open, or a required item is missing.
+            self.error = envelope.error.code == "POLICY_VERSION_CHANGED"
+                ? "약관이나 개인정보 안내가 바뀌었어요. 바뀐 항목을 다시 확인하고 동의해 주세요." : envelope.error.message
+            consentReloadToken += 1   // the signup form loads the current items again
         case "SIGNUP_DISABLED":
             signupEnabled = false; showingSignup = false
             self.error = "현재 회원가입을 제공하지 않습니다. 계정이 있다면 로그인해 주세요."
@@ -728,7 +840,12 @@ import PencilKit
     }
     private func createSelectedAttempt(levelTestStage: Int? = nil) async throws -> SessionRecord {
         guard let api = self.api, let store = self.store, let selected = self.selectedQuestion else { throw SolfegeError.storage("선택한 문제를 먼저 확인해 주세요.") }
-        var pending = try store.pending() ?? PendingCreation(question: selected, key: UUID(), mode:self.selectedMode, levelTestStage:levelTestStage)
+        var stale = try store.pending()
+        // Practice is never resumed, so another question's unconfirmed Practice creation is dropped.
+        if let old = stale, old.studyMode == .practice, old.question.id != selected.id || self.selectedMode != .practice {
+            try store.savePending(nil); stale = nil
+        }
+        var pending = stale ?? PendingCreation(question: selected, key: UUID(), mode:self.selectedMode, levelTestStage:levelTestStage)
         guard pending.question.id == selected.id, pending.studyMode == self.selectedMode else {
             throw SolfegeError.storage("이전 문제의 생성 요청을 먼저 복구해 주세요. 연습 기록과 필기는 보관되어 있습니다.")
         }
@@ -849,6 +966,7 @@ import PencilKit
             if record.attempt.studyMode == .practice {
                 // Browsing and preparation leave the previous slot intact. Replace
                 // it only after the server acknowledges that the new practice began.
+                if let old = self.practiceResumeId, old != record.id { self.dropPracticeFiles(old, store: store) }
                 try store.savePracticeResume(record.id); self.practiceResumeId = record.id
             }
             self.clock.sync(record.attempt); try self.persist(record)
@@ -925,6 +1043,7 @@ import PencilKit
                 let grading = try await api.submit(record.id, answerId: answer.id, key: submitKey)
                 guard grading.attemptId == record.id, grading.answerId == answer.id else { throw SolfegeError.transport("제출 결과의 답안 ID가 다릅니다.") }
                 record.grading = grading
+                if record.attempt.levelTestStage == nil, record.resultViewed == nil { record.resultViewed = false }
                 Telemetry.feature(.answerSubmit, ["mode": "exam"])
                 // Response time of AI grading, from submission until a final result is seen.
                 Telemetry.beginTrace("grading_wait", key: "grading_wait:" + record.id.uuidString)
@@ -933,6 +1052,25 @@ import PencilKit
             self.screen = self.resultScreen(for:record); self.waitingSince = Date(); try await self.loadResult()
         }
         drawing.freeze(isLocked)
+    }
+    private func acknowledgeResult(_ id: UUID, jobId: UUID) {
+        guard let api, let store else { return }
+        Task {
+            // A failure leaves the server's copy unseen; recommendations bring the result back.
+            guard let receipt = try? await api.acknowledgeExamResult(id, jobId: jobId), self.store === store,
+                  var record = self.history.first(where: { $0.id == id }) else { return }
+            record.attempt.examResultViewedAt = receipt.viewedAt
+            try? store.save(record); self.history = (try? store.all()) ?? self.history
+            if self.session?.id == id { self.session?.attempt.examResultViewedAt = receipt.viewedAt }
+            await self.refreshExamProgress()
+        }
+    }
+    /// The server's view of an unfinished Exam, so another device's exam shows as in progress.
+    @Published private(set) var examProgress: ExamProgress?
+    func refreshExamProgress() async {
+        guard !demo, let api, let store else { return }
+        guard let value = try? await api.examProgress(), self.store === store else { return }
+        examProgress = value
     }
     private func loadResult() async throws {
         guard let api, let store, var record = session else { return }
@@ -954,6 +1092,13 @@ import PencilKit
                 self.examOffer = nil; try store.saveExamOffer(nil)
             }
             if grading.isPending && waitingSince == nil { waitingSince = Date() }
+            if grading.status == "completed", record.resultViewed != true || record.attempt.examResultViewedAt == nil,
+               screen == .result, foreground {
+                // The completed result is on screen now; only then does it join History. Level-test
+                // results are acknowledged too. Polling or loading in the background never counts.
+                record.resultViewed = true
+                acknowledgeResult(record.id, jobId: grading.jobId)
+            }
         }
         try persist(record)
         if let answer = [record.uploaded, record.attempt.latestAnswer].compactMap({ $0 }).first(where: { $0.id == answerId }) {
@@ -1113,13 +1258,22 @@ import PencilKit
         else { navigate(resultLibraryScreen) }
         return true
     }
+    /// True when leaving the Practice result now would discard an unfinished self-assessment.
+    var practiceReviewNeedsExitConfirmation: Bool {
+        !resultIsReadOnly && session?.attempt.studyMode == .practice && session?.selfAssessment?.isCompleted != true
+    }
     func leavePracticeReview() {
+        if practiceReviewNeedsExitConfirmation { discardCurrentPractice() }
         releaseCompletedContent()
         if !resultFromHistory, dailyPracticeItem != nil { exitDailyItem() }
         else { navigate(resultLibraryScreen) }
     }
     @discardableResult func leaveWritingScreen(to target: Screen) -> Bool {
         guard !busy, let store else { return false }
+        if session?.attempt.studyMode == .practice {
+            // An explicit exit ends the Practice. Backgrounding never comes through here.
+            discardCurrentPractice(); navigate(target); return true
+        }
         if !isLocked { saveDrawing(drawing.canvas.drawing) }
         guard !saveFailed else { return false }
         player.pause()
@@ -1132,6 +1286,44 @@ import PencilKit
             }
             navigate(target); return true
         } catch { report(error); return false }
+    }
+    /// Removes the current Practice and its handwriting. A completed self-assessment is never discarded.
+    func discardCurrentPractice() {
+        guard let store, let record = session, record.attempt.studyMode == .practice,
+              record.selfAssessment?.isCompleted != true else { return }
+        closeWritingTutorial(resumePlayback: false)
+        player.stopForPreparation(); prepared = false
+        // Clear the session first so the canvas reset below cannot save into the removed folder.
+        session = nil; waitingSince = nil
+        drawing.freeze(true); drawing.load(PKDrawing())
+        submittedImage = nil; mainScore = nil; template = nil; correctScoreImage = nil; correctScoreError = nil
+        do {
+            try store.addDiscardedPractice(record.id)
+            if (try? store.pending())?.question.id == record.attempt.question.id { try store.savePending(nil) }
+        } catch { report(error) }
+        dropPracticeFiles(record.id, store: store)
+        // The server deletes it too. Offline, the request waits and is sent on the next connection.
+        try? store.addPendingDiscard(record.id)
+        Task { await sendPendingDiscards() }
+    }
+    /// Sends explicit Practice exits that have not reached the server yet. A deleted, missing or
+    /// already-completed attempt is final; only connection failures keep the request for later.
+    func sendPendingDiscards() async {
+        guard let api, let store else { return }
+        for id in store.pendingDiscards() {
+            do { try await api.abandonPractice(id) }
+            catch SolfegeError.server(let status, _, _) where status == 404 || status == 409 { }
+            catch { return }
+            guard self.store === store else { return }
+            try? store.removePendingDiscard(id)
+        }
+    }
+    private func dropPracticeFiles(_ id: UUID, store: LocalStore) {
+        do {
+            try store.remove(id)
+            if practiceResumeId == id { try store.savePracticeResume(nil); practiceResumeId = nil }
+            history = try store.all()
+        } catch { report(error) }
     }
     func keepLocalPracticeEdits() {
         guard !busy, var record = session, record.selfAssessmentSave == nil, let review = record.selfAssessment else { return }
@@ -1156,6 +1348,8 @@ import PencilKit
             Task { await self.startRecommendedExam() }; return
         }
         if [.home, .practiceLevels, .practiceQuestions, .classical].contains(target) { selectedMode = .practice }
+        // Only a return from a record's result restores the month and filter being viewed.
+        if target == .history, screen != .result, screen != .history { historyMonth = Date(); historyFilter = "전체" }
         screen = target
     }
     private func releaseCompletedContent() {
