@@ -60,4 +60,4 @@
 
 마이그레이션 `0014_exam_result_view_and_account_consent`와 API/worker 재시작, nginx 설정 반영이 필요하다. 가입 동의 enforcement는 기본 true다. 프론트가 새 동의를 보내기 전에는 운영에 먼저 배포하지 않는다. 임시 전환이 꼭 필요하면 `ACCOUNT_ENFORCE_SIGNUP_CONSENT=false`로 구버전 가입만 허용할 수 있지만, 이 설정도 선택 분석을 허용하거나 동의 기록을 만들어 주지 않는다.
 
-Windows 환경에서는 Docker 엔진 접근이 거부되어 실제 Django/PostgreSQL 검증은 GitHub CI에서 수행한다. 로컬의 순수 Python 계약 검증과 CI 결과를 PR에 구분해서 기록한다. 필기 인식·코칭의 실제 품질과 도움 정도는 이후 베타에서 평가한다.
+Windows 환경에서는 Docker 엔진 접근이 거부되어 실제 Django/PostgreSQL 검증은 GitHub CI에서 수행한다. 로컬의 순수 Python 계약 검증과 CI 결과를 PR에 구분해서 기록한다. 새 API·동의·단일 호출 테스트는 기존 `solfege.tests_account_services` 명시 실행의 빠른 묶음에 포함했다. 기본 전체 발견 실행에서는 원래 각 모듈을 한 번씩 실행한다. 전체 인증·기록 회귀 검사는 유지한다. 필기 인식·코칭의 실제 품질과 도움 정도는 이후 베타에서 평가한다.

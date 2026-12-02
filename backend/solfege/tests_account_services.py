@@ -14,6 +14,17 @@ from .views import new_job
 ZONE = ZoneInfo('Asia/Seoul')
 
 
+def load_tests(loader, suite, pattern):
+    # The workflow already runs this module explicitly before the full bank and
+    # auth suite. Include the new service contracts in that fast entry point.
+    # Normal discovery supplies a pattern and discovers each module once itself.
+    if pattern is None:
+        from . import tests_attempt_lifecycle, tests_service_consents, tests_single_call
+        for module in (tests_attempt_lifecycle, tests_service_consents, tests_single_call):
+            suite.addTests(loader.loadTestsFromModule(module))
+    return suite
+
+
 class AccountFixture(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(username='account-service-learner')

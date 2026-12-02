@@ -8,7 +8,7 @@ from django.core.files.storage import default_storage
 from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 from .exam_rating import active_exam
-from .models import Answer, Attempt, ExamRatingState, GradingJob, Question, QuestionVersion, SelfAssessmentRevision
+from .models import Answer, Attempt, ExamRatingState, GradingJob, Question, QuestionVersion, SelfAssessmentRevision, IdempotencyRecord
 
 
 class AttemptLifecycleTests(TestCase):
@@ -46,11 +46,14 @@ class AttemptLifecycleTests(TestCase):
         for status in ('ready','in_progress','submitted'):
             a,answer=self.attempt(mode='practice',status=status)
             SelfAssessmentRevision.objects.create(attempt=a,revision=1,completed=False)
+            IdempotencyRecord.objects.create(user=self.user,method='PUT',path=f'/api/v1/attempts/{a.id}/self-assessment/',
+                key=uuid.uuid4(),request_hash='0'*64,response_body={'errors':[]},response_status=200,location='')
             name=answer.image.name
             with self.captureOnCommitCallbacks(execute=True):
                 response=self.client.delete(f'/api/v1/attempts/{a.id}/')
             self.assertEqual(response.status_code,204)
             self.assertFalse(Attempt.objects.filter(pk=a.id).exists())
+            self.assertFalse(IdempotencyRecord.objects.filter(user=self.user,path__startswith=f'/api/v1/attempts/{a.id}/').exists())
             self.assertFalse(default_storage.exists(name))
             self.assertEqual(self.client.delete(f'/api/v1/attempts/{a.id}/').status_code,204)
             self.assertEqual(self.client.get(f'/api/v1/attempts/{a.id}/').status_code,404)
@@ -96,6 +99,17 @@ class AttemptLifecycleTests(TestCase):
         a,_=self.completed_exam()
         a.exam_rating_snapshot={'level_test':True}; a.save(update_fields=['exam_rating_snapshot'])
         self.assertIsNone(active_exam(self.user))
+
+    @override_settings(AI_ENFORCE_CONSENT=False)
+    def test_a_new_grading_job_cannot_inherit_an_old_result_acknowledgement(self):
+        from django.utils import timezone
+        from .views import new_job
+        a,old=self.completed_exam()
+        a.exam_result_viewed_at=timezone.now(); a.save(update_fields=['exam_result_viewed_at'])
+        new_job(a,old.answer); a.save(update_fields=['current_job'])
+        a.refresh_from_db()
+        self.assertIsNone(a.exam_result_viewed_at)
+        self.assertEqual(active_exam(self.user).id,a.id)
 
     def test_migration_preserves_legacy_completed_history_without_marking_pending_exams(self):
         a,_=self.completed_exam()

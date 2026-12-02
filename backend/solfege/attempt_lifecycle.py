@@ -7,7 +7,7 @@ from rest_framework.response import Response
 from .accounts import delete_stored_images
 from .errors import ContractError
 from .idempotency import uuid_value
-from .models import Answer, Attempt, GradingJob, SelfAssessmentRevision
+from .models import Answer, Attempt, GradingJob, SelfAssessmentRevision, IdempotencyRecord
 from .presentation import timestamp
 
 
@@ -30,6 +30,10 @@ def discard_practice(request, attempt_id):
         GradingJob.objects.filter(attempt=attempt).delete()
         SelfAssessmentRevision.objects.filter(attempt=attempt).delete()
         Answer.objects.filter(attempt=attempt).delete()
+        # A late upload/assessment retry must not receive a cached success for
+        # an answer that was discarded. Keep only the create receipt so its old
+        # key can never create the cancelled attempt again.
+        IdempotencyRecord.objects.filter(user=request.user,path__startswith=f'/api/v1/attempts/{attempt.id}/').delete()
         attempt.delete()
         transaction.on_commit(lambda: delete_stored_images(images, request.request_id))
     return Response(status=204)

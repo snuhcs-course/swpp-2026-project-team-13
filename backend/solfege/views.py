@@ -59,6 +59,10 @@ def new_job(attempt, answer):
     job.coaching = freeze_for_job(attempt, answer)
     job.prompt_text += '\n' + job.coaching['prompt_text']
     job.save(update_fields=["coaching", "prompt_text"])
+    if attempt.exam_result_viewed_at is not None:
+        # Acknowledgement belongs to the exact current result, never a later job.
+        Attempt.objects.filter(pk=attempt.pk).update(exam_result_viewed_at=None)
+        attempt.exam_result_viewed_at = None
     return job
 
 @api_view(["GET", "DELETE"])
