@@ -3,7 +3,7 @@ import PencilKit
 
 @MainActor final class AppModel: ObservableObject {
     enum Screen: String { case main, home, practiceLevels, practiceQuestions, recommendingExam, examSelection, levelTest, question, exam, result, history, profile, settings, minigames, classical, dailyTraining }
-    @Published var screen: Screen = .main { didSet { if oldValue != screen { Telemetry.screen(screen.rawValue) } } }
+    @Published var screen: Screen = .main { didSet { if oldValue != screen { Telemetry.screen(screen.rawValue); screenChanged(from: oldValue) } } }
     @Published var profile: UserProfile?
     @Published var questions: [QuestionSummary] = [] { didSet { practiceNames = PracticeDisplayName.names(for: questions) } }
     @Published private(set) var practiceNames: [UUID: String] = [:]
@@ -14,7 +14,7 @@ import PencilKit
     func displayTitle(_ question: Question) -> String { displayTitle(questionId: question.id, collection: question.collection, title: question.title) }
     func displayTitle(_ question: QuestionSummary) -> String { displayTitle(questionId: question.id, collection: question.collection, title: question.title) }
     // Each level has its own keys and meters, so a filter never carries over to another level.
-    @Published var selectedPracticeLevel: PracticeLevel? { didSet { if oldValue != selectedPracticeLevel { practiceFilter = QuestionFilter.practiceDefault } } }
+    @Published var selectedPracticeLevel: PracticeLevel? { didSet { if oldValue != selectedPracticeLevel { practiceFilter = QuestionFilter.practiceDefault; Telemetry.setPracticeLevel(selectedPracticeLevel.flatMap { Int($0.rawValue) }) } } }
     @Published var practiceFilter = QuestionFilter.practiceDefault
     @Published var classicalFilter = QuestionFilter.classicalDefault
     var completedPracticeQuestionIDs: Set<UUID> {
@@ -24,9 +24,9 @@ import PencilKit
     }
     // Held until the attempt exists, so backing out cannot re-roll the question.
     private var recommendedExam: Question?
-    @Published var examOffer: ExamOffer?
+    @Published var examOffer: ExamOffer? { didSet { if let offer = examOffer { Telemetry.setRating(offer.rating.value) } } }
     // First-Exam level test; nil until checked for this account.
-    @Published var levelTest: LevelTestState?
+    @Published var levelTest: LevelTestState? { didSet { if let rating = levelTest?.rating { Telemetry.setRating(rating) } } }
     // Set while a level-test stage's full result (ExamResultView) is open.
     @Published var levelTestDetail = false
     @Published var classicalQuestions: [QuestionSummary] = []
@@ -91,6 +91,11 @@ import PencilKit
     @Published var loginPrefill: String?
     @Published var logoutNeedsConfirmation = false
     @Published var logoutFailure: String?
+    // Telemetry (docs/TELEMETRY-DESIGN.md): result screen use and the attempt's writing time.
+    var resultVisit: ResultVisit?
+    var writingStopwatch = ActiveStopwatch()
+    var writingAttemptId: UUID?
+    private var lastStrokeCount = 0
     @Published private(set) var instrumentVoices: [InstrumentVoice] = []
     @Published private(set) var selectedVoice = "grand-piano"
     let drawing = DrawingController()
@@ -206,6 +211,7 @@ import PencilKit
     func report(_ error: Error) {
         if error is CancellationError { return }
         self.error = NetworkDiagnostics.userMessage(error) ?? error.localizedDescription
+        Telemetry.log(.errorShown, ["code": TelemetryLabel.errorCode(error)])
     }
     func run(_ label: String, operation: () async throws -> Void) async {
         guard !busy, !authenticating else { return }; busy = true; busyText = label
@@ -417,6 +423,10 @@ import PencilKit
     private func applyTelemetry(_ value: AccountConsents?) {
         accountConsents = value
         Telemetry.apply(enabled: value?.telemetryEnabled == true)
+        // Unknown (offline) keeps waiting plays; an explicit refusal drops them, as the server does.
+        if let value, let connection = rhythmConnection {
+            if value.telemetryEnabled { MinigameUploads.shared.flush(connection) } else { MinigameUploads.shared.discard(connection) }
+        }
     }
     @discardableResult func saveConsents(_ choices: [String: ConsentChoice]) async -> Bool {
         guard let api, let store, !savingConsents else { return false }
@@ -704,6 +714,7 @@ import PencilKit
             self.selectedMode = .exam
             do {
                 let record = try await self.createSelectedAttempt()
+                Telemetry.log(.examOffer, ["action": "accepted", "category": choice.category])
                 self.selectedQuestion = record.attempt.question; self.screen = .question
             } catch let error as SolfegeError where ["EXAM_ALREADY_ACTIVE","EXAM_QUESTION_ALREADY_SEEN"].contains(error.code ?? "") {
                 try await self.reconcileExamSelection()
@@ -727,6 +738,7 @@ import PencilKit
             self.selectedQuestion = question; self.selectedMode = .exam; self.levelTestDetail = false
             do {
                 let record = try await self.createSelectedAttempt(levelTestStage:next.stage)
+                Telemetry.log(.levelTestStage, ["stage": next.stage, "action": "start"])
                 self.selectedQuestion = record.attempt.question; self.screen = .question
             } catch let error as SolfegeError where ["LEVEL_TEST_QUESTION_MISMATCH","LEVEL_TEST_STAGE_UNAVAILABLE"].contains(error.code ?? "") {
                 self.levelTest = try await api.levelTest(); try self.levelTest?.validate()
@@ -741,6 +753,7 @@ import PencilKit
             let state = try await api.finishLevelTest(); try state.validate()
             guard self.store === store else { throw CancellationError() }
             self.examOffer = nil; try store.saveExamOffer(nil)
+            Telemetry.log(.levelTestStage, ["stage": state.stages.count, "action": "complete"])
             self.levelTest = state; self.levelTestDetail = false; self.screen = .levelTest
         }
     }
@@ -751,6 +764,7 @@ import PencilKit
             let state = try await api.skipLevelTest(); try state.validate()
             guard self.store === store else { throw CancellationError() }
             self.examOffer = nil; try store.saveExamOffer(nil)
+            Telemetry.log(.levelTestStage, ["stage": 0, "action": "skip"])
             self.levelTest = state; skipped = true
         }
         if skipped { await startRecommendedExam() }
@@ -815,6 +829,7 @@ import PencilKit
             selectedMode = .exam; selectedQuestion = record.attempt.question; screen = .question
         } else { try await activate(record) }
     }
+    func persistRecord(_ record: SessionRecord) throws { try persist(record) }
     private func persist(_ record: SessionRecord) throws {
         guard let store else { throw SolfegeError.storage("로컬 저장소가 준비되지 않았습니다.") }
         try store.save(record); self.session = record; history = try store.all()
@@ -914,6 +929,7 @@ import PencilKit
             screen = .exam
             if store.exists("drawing.pkdrawing", id: record.id) { drawing.load(try PKDrawing(data: store.read("drawing.pkdrawing", id: record.id))) }
             else { drawingMissing = true; drawing.load(PKDrawing()) }
+            lastStrokeCount = drawing.canvas.drawing.strokes.count
             drawing.freeze(isLocked)
             try await prepareAssets()
         case "submitted": screen = resultScreen(for:record); drawing.freeze(true); try await loadResult()
@@ -961,7 +977,7 @@ import PencilKit
         await run("연습을 시작하는 중") {
             guard self.prepared, let api = self.api, let store = self.store, var record = self.session else { return }
             record.attempt = try await api.start(record.id)
-            Telemetry.feature(record.attempt.studyMode == .practice ? .practiceStart : .examStart)
+            Telemetry.log(record.attempt.studyMode == .practice ? .practiceStart : .examStart)
             guard self.store === store else { throw CancellationError() }
             if record.attempt.studyMode == .practice {
                 // Browsing and preparation leave the previous slot intact. Replace
@@ -971,6 +987,7 @@ import PencilKit
             }
             self.clock.sync(record.attempt); try self.persist(record)
             self.drawing.freeze(self.isLocked); self.player.resume()
+            self.updateWritingTime()
         }
     }
     func openWritingTutorial() {
@@ -982,6 +999,8 @@ import PencilKit
         clock.pause()
         drawing.freeze(true)
         writingTutorialOpen = true
+        updateWritingTime()
+        countForAttempt { $0.tutorialOpenCount += 1 }
     }
     func closeWritingTutorial(resumePlayback: Bool = true) {
         guard writingTutorialOpen else { return }
@@ -992,12 +1011,19 @@ import PencilKit
         clock.resume()
         drawing.freeze(isLocked)
         player.finishTutorial(resumePlayback: resume)
+        updateWritingTime()
     }
     func saveDrawing(_ value: PKDrawing) {
         guard !isLocked, var record = session, let store else { return }
         do {
             try store.write(value.dataRepresentation(), name: "drawing.pkdrawing", id: record.id)
-            record.hasDrawing = !value.strokes.isEmpty; try persist(record)
+            record.hasDrawing = !value.strokes.isEmpty
+            if record.attempt.status == "in_progress" {
+                var stats = record.clientStats ?? ClientStats()
+                stats.countStrokes(from: lastStrokeCount, to: value.strokes.count); record.clientStats = stats
+            }
+            lastStrokeCount = value.strokes.count
+            try persist(record)
         } catch {
             saveFailed = true; drawing.freeze(true); player.pause(); self.error = "필기를 저장하지 못해 편집을 잠시 멈췄습니다. 저장 재시도로 복구해 주세요.\n" + error.localizedDescription
         }
@@ -1010,13 +1036,17 @@ import PencilKit
         if session?.attempt.studyMode == .exam, !(await requireAIConsent(then:.submit)) { return }
         guard !writingTutorialOpen else { return }
         await run("답안을 안전하게 제출하는 중") {
+            self.updateWritingTime(stopping: true)
             guard let api = self.api, let store = self.store, var record = self.session else { return }
+            var step = "reconcile"
+            do {
             self.player.invalidateAudio(); self.drawing.freeze(true)
             // Reconcile before any write: a timed-out submit may already have committed.
             record.attempt = try await api.attempt(record.id); try self.persist(record)
             if record.attempt.status == "submitted" { self.screen = self.resultScreen(for:record); try await self.loadResult(); return }
             guard record.attempt.status == "in_progress", !self.drawingMissing, !self.saveFailed else { throw SolfegeError.storage("필기 원본과 응시 상태를 먼저 복구해 주세요.") }
             if !record.frozen {
+                step = "save"
                 guard let template = self.template else { throw SolfegeError.storage("오선 템플릿이 준비되지 않았습니다.") }
                 try store.write(self.drawing.canvas.drawing.dataRepresentation(), name: "drawing.pkdrawing", id: record.id)
                 let png = try AnswerExporter.png(template: template, drawing: self.drawing.canvas.drawing, layout: record.attempt.question.sheetLayout)
@@ -1027,6 +1057,7 @@ import PencilKit
             let png = try store.read("submission.png", id: record.id)
             guard let client = record.clientAnswerId, let uploadKey = record.uploadKey, let submitKey = record.submitKey else { throw SolfegeError.storage("제출 복구 정보가 손상되었습니다.") }
             if record.uploaded == nil {
+                step = "upload"
                 let answer = try await api.upload(record.id, png: png, clientId: client, layout: record.attempt.question.sheetLayout.id, key: uploadKey)
                 guard answer.attemptId == record.id, answer.clientAnswerId == client, answer.sha256 == png.sha256, answer.sizeBytes == png.count,
                       answer.imageWidth == 2660, answer.imageHeight == 1692, answer.answerFormatVersion == 1,
@@ -1034,24 +1065,34 @@ import PencilKit
                 record.uploaded = answer; try self.persist(record)
             }
             guard let answer = record.uploaded else { return }
+            step = "submit"
             if record.attempt.studyMode == .practice {
-                let review = try await api.submitPractice(record.id,answerId:answer.id,key:submitKey)
+                let review = try await api.submitPractice(record.id,answerId:answer.id,key:submitKey,clientStats:Telemetry.allowed ? record.clientStats : nil)
                 try review.validate(attemptId:record.id,answerId:answer.id,measureCount:record.attempt.question.measureCount)
                 record.selfAssessment = review; record.grading = nil
-                Telemetry.feature(.answerSubmit, ["mode": "practice"])
+                Telemetry.log(.answerSubmit, ["mode": "practice"])
             } else {
-                let grading = try await api.submit(record.id, answerId: answer.id, key: submitKey)
+                let grading = try await api.submit(record.id, answerId: answer.id, key: submitKey, clientStats: Telemetry.allowed ? record.clientStats : nil)
                 guard grading.attemptId == record.id, grading.answerId == answer.id else { throw SolfegeError.transport("제출 결과의 답안 ID가 다릅니다.") }
                 record.grading = grading
                 if record.attempt.levelTestStage == nil, record.resultViewed == nil { record.resultViewed = false }
-                Telemetry.feature(.answerSubmit, ["mode": "exam"])
+                Telemetry.log(.answerSubmit, ["mode": "exam"])
+                if let stage = record.attempt.levelTestStage { Telemetry.log(.levelTestStage, ["stage": stage.stage, "action": "finish"]) }
                 // Response time of AI grading, from submission until a final result is seen.
                 Telemetry.beginTrace("grading_wait", key: "grading_wait:" + record.id.uuidString)
             }
+            step = "result"
             record.attempt = try await api.attempt(record.id); try self.persist(record)
             self.screen = self.resultScreen(for:record); self.waitingSince = Date(); try await self.loadResult()
+            } catch {
+                if !(error is CancellationError) {
+                    Telemetry.log(.submitFailed, ["mode": record.attempt.studyMode.rawValue, "step": step, "code": TelemetryLabel.errorCode(error)])
+                }
+                throw error
+            }
         }
         drawing.freeze(isLocked)
+        updateWritingTime()
     }
     private func acknowledgeResult(_ id: UUID, jobId: UUID) {
         guard let api, let store else { return }
@@ -1155,7 +1196,6 @@ import PencilKit
         guard self.store === store, var current = session, current.id == record.id, current.grading?.jobId == jobId else { throw CancellationError() }
         current.grading?.feedbackRating = result
         try persist(current)
-        Telemetry.feature(.feedbackRating)
         return result
     }
     func poll() async {
@@ -1177,7 +1217,6 @@ import PencilKit
             do {
                 let grading = try await api.retryGrading(record.id, key: record.gradingRetryKey!)
                 record.grading = grading; record.gradingRetryKey = nil; try self.persist(record)
-                Telemetry.feature(.gradingRetry)
                 Telemetry.beginTrace("grading_wait", key: "grading_wait:" + record.id.uuidString)
             } catch let error as SolfegeError where ["GRADING_IN_PROGRESS", "GRADING_NOT_RETRYABLE"].contains(error.code ?? "") {
                 record.gradingRetryKey = nil; try self.persist(record); try await self.loadResult()
@@ -1330,9 +1369,13 @@ import PencilKit
         record.practiceBaseRevision = review.revision
         do { try persist(record) } catch { report(error) }
     }
-    func background() { foreground = false; player.invalidateAudio(); if !isLocked { saveDrawing(drawing.canvas.drawing) } }
+    func background() {
+        if screen == .exam, session?.attempt.status == "in_progress", session?.frozen != true { countForAttempt { $0.backgroundCount += 1 } }
+        foreground = false; updateWritingTime(); player.invalidateAudio(); if !isLocked { saveDrawing(drawing.canvas.drawing) }
+    }
     func foregroundAgain() async {
-        foreground = true; pollGeneration = UUID()
+        foreground = true; pollGeneration = UUID(); updateWritingTime()
+        if let connection = rhythmConnection { MinigameUploads.shared.flush(connection) }
         if writingTutorialOpen { return }
         guard !busy, let record = session, screen == .exam || screen == .result || (screen == .levelTest && record.grading?.isPending == true) else { return }
         // Explicit user input is still required to resume sound.

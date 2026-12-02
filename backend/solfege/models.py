@@ -128,6 +128,8 @@ class Attempt(models.Model):
     current_job = models.ForeignKey("GradingJob", null=True, on_delete=models.PROTECT, related_name="current_for")
     # Old attempts stay unrated. Freeze the score and policy for each new exam.
     exam_rating_snapshot = models.JSONField(null=True, blank=True)
+    # Device-side summary sent once with the submission (client_stats.py); empty for older apps.
+    client_stats = models.JSONField(default=dict, blank=True)
 
 
 class ExamRatingChange(models.Model):
@@ -268,3 +270,18 @@ class SupportMessage(models.Model):
 
     class Meta:
         ordering = ["-created_at"]
+
+class MinigamePlay(models.Model):
+    """A finished Memory run or Echo Dragon play, regraded by the server. Cascades with the account."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="minigame_plays")
+    client_play_id = models.UUIDField()
+    game = models.CharField(max_length=20, db_index=True)
+    catalog_sha256 = models.CharField(max_length=64, blank=True)
+    payload_sha256 = models.CharField(max_length=64)
+    payload = models.JSONField()
+    result = models.JSONField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user", "client_play_id"], name="minigame_play_client_unique")]

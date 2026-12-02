@@ -159,6 +159,7 @@ jobs:
           -destination 'generic/platform=iOS'
           -derivedDataPath build/Device
           ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
+          CURRENT_PROJECT_VERSION=${{ github.run_number }} SORI_BUILD_CHANNEL=alpha
           ENABLE_DEBUG_DYLIB=NO ENABLE_PREVIEWS=NO build
       - name: Verify device architecture and package IPA
         run: |

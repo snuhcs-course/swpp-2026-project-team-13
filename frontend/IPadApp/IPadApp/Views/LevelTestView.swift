@@ -249,6 +249,7 @@ private struct LevelTestScoreCard: View {
                 HStack(spacing:14) {
                     if grading?.status != "failed" { ProgressView().controlSize(.large) }
                     Text(grading?.status == "failed" ? "채점을 완료하지 못했어요" :
+                            grading?.stage == "paused" ? "AI 채점을 잠시 멈췄어요" :
                             grading?.stage == "feedback" ? "피드백을 정리하고 있어요" : "채점 중이에요")
                         .font(.system(size:28, weight:.bold))
                 }.frame(height:112, alignment:.leading)

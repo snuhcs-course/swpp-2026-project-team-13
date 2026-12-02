@@ -7,6 +7,8 @@ struct ConsentChecklist: View {
     @Binding var state: SignupConsentState
     /// The age row only exists at signup; an existing account confirmed it already.
     var includesAge = true
+    /// Signup shows titles only; the re-consent sheet keeps each item's description.
+    var showsDetails = true
     let open: (ConsentRequirement) -> Void
 
     private var rows: [ConsentRequirement] { includesAge ? state.rows : state.requirements }
@@ -22,7 +24,7 @@ struct ConsentChecklist: View {
             Divider().padding(.vertical,2)
             ForEach(rows) { item in
                 HStack(alignment:.center,spacing:4) {
-                    row(title:item.title,detail:item.description,tag:item.required ? "필수" : "선택",checked:state.isAccepted(item.kind),
+                    row(title:item.title,detail:showsDetails ? item.description : nil,tag:item.required ? "필수" : "선택",checked:state.isAccepted(item.kind),
                         bold:false,identifier:"signup-consent-\(item.kind)") { state.toggle(item.kind) }
                     if item.kind != SignupConsentState.ageKind {
                         Button("보기") { open(item) }

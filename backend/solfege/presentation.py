@@ -1,4 +1,5 @@
 import copy
+from django.conf import settings
 from django.utils import timezone
 from .engraving import reference_asset
 
@@ -41,4 +42,4 @@ def grading_json(job):
     from .exam_rating import change_json
     from .feedback_ratings import state
     from .reference_marks import reference_marks
-    return {"reference_annotations": reference_marks(job), "feedback_rating": state(job), "rating_change": change_json(job.attempt_id), "attempt_id": str(job.attempt_id), "answer_id": str(job.answer_id), "job_id": str(job.id), "grading_mode": job.attempt.grading_mode, "grading_version": job.grading_version, "status": job.status, "stage": job.stage, "score": job.score, "pitch_accuracy": job.pitch_accuracy, "rhythm_accuracy": job.rhythm_accuracy, "feedback": job.feedback, "annotations": job.annotations, "failure": job.failure, "poll_after_ms": 2000 if job.status in ("queued", "processing") else 0, "created_at": timestamp(job.created_at), "updated_at": timestamp(job.updated_at), "server_time": timestamp(timezone.now())}
+    return {"reference_annotations": reference_marks(job), "feedback_rating": state(job), "rating_change": change_json(job.attempt_id), "attempt_id": str(job.attempt_id), "answer_id": str(job.answer_id), "job_id": str(job.id), "grading_mode": job.attempt.grading_mode, "grading_version": job.grading_version, "status": job.status, "stage": "paused" if job.status == "queued" and not settings.AI_GRADING_ENABLED else job.stage, "score": job.score, "pitch_accuracy": job.pitch_accuracy, "rhythm_accuracy": job.rhythm_accuracy, "feedback": job.feedback, "annotations": job.annotations, "failure": job.failure, "poll_after_ms": (30000 if job.status == "queued" and not settings.AI_GRADING_ENABLED else 2000) if job.status in ("queued", "processing") else 0, "created_at": timestamp(job.created_at), "updated_at": timestamp(job.updated_at), "server_time": timestamp(timezone.now())}

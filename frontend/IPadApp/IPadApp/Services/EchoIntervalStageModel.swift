@@ -39,6 +39,11 @@ enum EchoIntervalPhase: Equatable {
     private var request = UUID()
     private var heard = false
     private var held: Int?
+    // For minigame_end and the uploaded run (docs/TELEMETRY-DESIGN.md 4.3).
+    var connection: RhythmConnection?
+    var telemetrySource = "stairs"
+    private var startedAt: Date?
+    private var reported = false
     init(stage: EchoIntervalStage, audio: EchoIntervalPlaying? = nil,
          noteDuration: Duration = .milliseconds(450), gapDuration: Duration = .milliseconds(160)) {
         run=EchoIntervalRun(stage:stage); self.audio=audio ?? EchoIntervalPiano()
@@ -50,6 +55,7 @@ enum EchoIntervalPhase: Equatable {
     func listen() {
         guard !tutorialSuspended, canListen else { return }
         hasStarted = true
+        if startedAt == nil { startedAt = Date() }
         inputs=[]; startReminder=false
         play(run.question.call,answer:false)
     }
@@ -99,8 +105,8 @@ enum EchoIntervalPhase: Equatable {
                 guard request == id else { return }
                 if answer {
                     guard let correct=run.grade(notes) else { phase = .waiting; return }
-                    if run.failed { phase = .failed }
-                    else if run.complete { phase = .completed }
+                    if run.failed { phase = .failed; report() }
+                    else if run.complete { phase = .completed; report() }
                     else { phase = correct ? .happy : .puzzled }
                     if !correct { inputs=[] }
                 } else { heard=true; phase = .waiting }
@@ -121,6 +127,17 @@ enum EchoIntervalPhase: Equatable {
         if wasBusy { heard=false; phase = .idle }
     }
     func start() { guard !hasStarted else { return }; listen() }
+    /// The player left before clearing or losing every heart.
+    func quit() { report() }
+    private func report() {
+        guard let startedAt, !reported else { return }
+        reported = true
+        let play = EchoPlayUpload(run: run, source: telemetrySource, startedAt: startedAt,
+                                  activeMs: Int(Date().timeIntervalSince(startedAt) * 1000))
+        Telemetry.log(.minigameEnd, ["game": "echoDragon", "source": telemetrySource, "level": String(run.stage.number),
+                                     "outcome": play.telemetryOutcome, "duration_s": TelemetryLabel.seconds(from: startedAt)])
+        MinigameUploads.shared.enqueue(play, id: play.clientPlayId, game: play.game, connection: connection)
+    }
     func suspendForTutorial() {
         let wasAnswer = phase == .answerPlayback
         suspend(); tutorialSuspended = true

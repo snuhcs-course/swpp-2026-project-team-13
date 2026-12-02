@@ -241,6 +241,7 @@ struct PracticeResultView: View {
         }.padding(28).presentationDetents([.medium])
     }
     private func play(measure: Int? = nil) {
+        model.noteResultReplay()
         guard let score = model.mainScore, let attempt = model.session?.attempt else { return }
         let range = measure.map { PracticeReviewRange(from:$0,through:$0) } ?? .full
         let voice = model.selectedVoice

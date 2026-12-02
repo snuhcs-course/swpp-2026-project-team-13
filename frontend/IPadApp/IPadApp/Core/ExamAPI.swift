@@ -36,6 +36,10 @@ import FoundationNetworking
     func saveFeedbackRating(_ id: UUID, request: FeedbackRatingWrite) async throws -> FeedbackRatingState
     func retryGrading(_ id: UUID, key: UUID) async throws -> Grading
     func submitPractice(_ id: UUID, answerId: UUID, key: UUID) async throws -> PracticeAssessment
+    // With the attempt's behaviour summary (docs/TELEMETRY-DESIGN.md 4.2).
+    func submit(_ id: UUID, answerId: UUID, key: UUID, clientStats: ClientStats?) async throws -> Grading
+    func submitPractice(_ id: UUID, answerId: UUID, key: UUID, clientStats: ClientStats?) async throws -> PracticeAssessment
+    func saveMinigamePlay(_ body: Data, key: UUID) async throws
     func practiceAssessment(_ id: UUID) async throws -> PracticeAssessment
     func saveSelfAssessment(_ id: UUID, request: SelfAssessmentWrite, key: UUID) async throws -> PracticeAssessment
     func asset(_ url: URL, authenticated: Bool, limit: Int) async throws -> Data
@@ -89,6 +93,10 @@ extension ExamAPI {
     func finishLevelTest() async throws -> LevelTestState { throw SolfegeError.unsupported("이 연결은 레벨 테스트를 지원하지 않습니다.") }
     func skipLevelTest() async throws -> LevelTestState { throw SolfegeError.unsupported("이 연결은 레벨 테스트를 지원하지 않습니다.") }
     func submitPractice(_ id: UUID, answerId: UUID, key: UUID) async throws -> PracticeAssessment { throw SolfegeError.unsupported("자기채점을 지원하지 않는 연결입니다.") }
+    // Connections without telemetry support submit exactly as before.
+    func submit(_ id: UUID, answerId: UUID, key: UUID, clientStats: ClientStats?) async throws -> Grading { try await submit(id, answerId: answerId, key: key) }
+    func submitPractice(_ id: UUID, answerId: UUID, key: UUID, clientStats: ClientStats?) async throws -> PracticeAssessment { try await submitPractice(id, answerId: answerId, key: key) }
+    func saveMinigamePlay(_ body: Data, key: UUID) async throws { throw SolfegeError.unsupported("이 연결은 게임 기록 업로드를 지원하지 않습니다.") }
     func practiceAssessment(_ id: UUID) async throws -> PracticeAssessment { throw SolfegeError.unsupported("자기채점을 지원하지 않는 연결입니다.") }
     func saveSelfAssessment(_ id: UUID, request: SelfAssessmentWrite, key: UUID) async throws -> PracticeAssessment { throw SolfegeError.unsupported("자기채점을 지원하지 않는 연결입니다.") }
     func classicalQuestions(page: Int) async throws -> QuestionPage {
@@ -347,16 +355,32 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
         return try ContractJSON.decoder().decode(Answer.self, from: await execute(request, limit: 256 * 1024))
     }
     func answerImage(_ answer: Answer) async throws -> Data { try await asset(answer.imageUrl, authenticated: true, limit: 10 * 1024 * 1024) }
-    func submit(_ id: UUID, answerId: UUID, key: UUID) async throws -> Grading {
-        try await json("attempts/\(id.uuidString.lowercased())/submit/", method: "POST", body: JSONSerialization.data(withJSONObject: ["answer_id": answerId.uuidString.lowercased()]), key: key)
+    func submit(_ id: UUID, answerId: UUID, key: UUID) async throws -> Grading { try await submit(id, answerId: answerId, key: key, clientStats: nil) }
+    func submit(_ id: UUID, answerId: UUID, key: UUID, clientStats: ClientStats?) async throws -> Grading {
+        try await submitting(id, answerId: answerId, key: key, clientStats: clientStats)
+    }
+    /// The summary never decides whether an answer is submitted: a server that rejects it
+    /// (older version, out-of-range values) gets the same submission again without it. The
+    /// server's idempotency fingerprint covers only answer_id, so the retry reuses the key.
+    private func submitting<T: Decodable>(_ id: UUID, answerId: UUID, key: UUID, clientStats: ClientStats?) async throws -> T {
+        let path = "attempts/\(id.uuidString.lowercased())/submit/"
+        var body: [String: Any] = ["answer_id": answerId.uuidString.lowercased()]
+        if let clientStats {
+            let stats = try JSONSerialization.jsonObject(with: ContractJSON.encoder().encode(clientStats.bounded))
+            body["client_stats"] = stats
+            do { return try await json(path, method: "POST", body: JSONSerialization.data(withJSONObject: body), key: key) }
+            catch let error as SolfegeError where error.code == "VALIDATION_ERROR" { body["client_stats"] = nil }
+        }
+        return try await json(path, method: "POST", body: JSONSerialization.data(withJSONObject: body), key: key)
     }
     func result(_ id: UUID) async throws -> Grading { try await json("attempts/\(id.uuidString.lowercased())/result/") }
     func saveFeedbackRating(_ id: UUID, request: FeedbackRatingWrite) async throws -> FeedbackRatingState {
         try await json("attempts/\(id.uuidString.lowercased())/feedback-rating/", method:"PUT", body:ContractJSON.encoder().encode(request))
     }
     func retryGrading(_ id: UUID, key: UUID) async throws -> Grading { try await json("attempts/\(id.uuidString.lowercased())/grading-retries/", method: "POST", key: key) }
-    func submitPractice(_ id: UUID, answerId: UUID, key: UUID) async throws -> PracticeAssessment {
-        try await json("attempts/\(id.uuidString.lowercased())/submit/",method:"POST",body:JSONSerialization.data(withJSONObject:["answer_id":answerId.uuidString.lowercased()]),key:key)
+    func submitPractice(_ id: UUID, answerId: UUID, key: UUID) async throws -> PracticeAssessment { try await submitPractice(id, answerId: answerId, key: key, clientStats: nil) }
+    func submitPractice(_ id: UUID, answerId: UUID, key: UUID, clientStats: ClientStats?) async throws -> PracticeAssessment {
+        try await submitting(id, answerId: answerId, key: key, clientStats: clientStats)
     }
     func practiceAssessment(_ id: UUID) async throws -> PracticeAssessment { try await json("attempts/\(id.uuidString.lowercased())/result/") }
     func saveSelfAssessment(_ id: UUID, request: SelfAssessmentWrite, key: UUID) async throws -> PracticeAssessment {
@@ -364,6 +388,9 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
     }
     func saveRhythmPlay(_ record: RhythmPlayRecord) async throws -> RhythmReceipt {
         try await json("drills/rhythm/plays/", method:"POST", body:ContractJSON.encoder().encode(record), key:record.clientPlayId)
+    }
+    func saveMinigamePlay(_ body: Data, key: UUID) async throws {
+        let _: MinigamePlayReceipt = try await json("drills/plays/", method:"POST", body:body, key:key)
     }
     func contentManifest() async throws -> ContentManifest {
         let value: ContentManifest = try await json("content/manifest/")
