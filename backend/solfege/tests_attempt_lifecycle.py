@@ -6,6 +6,7 @@ from django.contrib.auth import get_user_model
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 from .exam_rating import active_exam
 from .models import Answer, Attempt, ExamRatingState, GradingJob, Question, QuestionVersion, SelfAssessmentRevision, IdempotencyRecord
@@ -60,7 +61,7 @@ class AttemptLifecycleTests(TestCase):
 
     def test_discard_protects_completed_practice_exam_and_other_accounts(self):
         completed,_=self.attempt(mode='practice')
-        SelfAssessmentRevision.objects.create(attempt=completed,revision=1,completed=True)
+        SelfAssessmentRevision.objects.create(attempt=completed,revision=1,completed=True,completed_at=timezone.now())
         exam,_=self.attempt(status='in_progress')
         other,_=self.attempt(mode='practice',user=self.other)
         self.assertEqual(self.client.delete(f'/api/v1/attempts/{completed.id}/').status_code,409)
