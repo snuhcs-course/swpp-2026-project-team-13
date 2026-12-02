@@ -75,6 +75,70 @@ import SwiftUI
         XCTAssertEqual(requests,0,"The fixed course, notation and source XML must all be installed")
     }
 
+    // The installed catalogs hold only stair questions, and Daily Training leaves every stair question
+    // out. Daily must therefore draw from the server bank while the stairs keep their installed course.
+    func testDailyMinigamesDrawFromTheServerBankBesideTheInstalledStairs() async throws {
+        let base=URL(string:"https://daily-\(UUID().uuidString.lowercased()).example/api/v1/")!
+        let config=URLSessionConfiguration.ephemeral; config.protocolClasses=[DeliveryAppProtocol.self]
+        let http=URLSession(configuration:config)
+        let api=try HTTPExamAPI(base:base,token:"test",session:http)
+        let connection=RhythmConnection(api:api,profileId:UUID(),demo:false,generation:UUID())
+        let storage=try LocalStore(scope:connection.scope)
+        let cache=try ImmutableContentCache(scope:api.scope)
+        defer {
+            DeliveryAppProtocol.respond=nil; http.invalidateAndCancel()
+            try? FileManager.default.removeItem(at:storage.root); try? FileManager.default.removeItem(at:cache.root)
+        }
+        XCTAssertTrue(InstalledMinigames.available)
+        var files:[String:Data]=[:]
+        for name in ["memory-run-v3","memory-groove-v2","rhythm-puzzle-v4","rhythm-engraving-v4"] {
+            files[name+".json"]=try DemoContent.data(name,forceSmall:true)
+        }
+        let assets=files.mapValues { bytes in ContentAsset(url:base.appendingPathComponent("content/assets/\(bytes.sha256)/"),sha256:bytes.sha256,sizeBytes:bytes.count,contentType:"application/json") }
+        let manifest=try ContractJSON.encoder().encode(ContentManifest(version:1,assets:assets))
+        var requested=Set<String>()
+        DeliveryAppProtocol.respond={ request in
+            let last=try XCTUnwrap(request.url?.lastPathComponent)
+            if last == "manifest" { return ("application/json",manifest) }
+            let entry=try XCTUnwrap(files.first { $0.value.sha256 == last },"Unexpected request \(request.url!)")
+            requested.insert(entry.key)
+            return (request.value(forHTTPHeaderField:"Accept")!,entry.value)
+        }
+        let installedRhythm=try ContractJSON.decoder().decode(RhythmCatalog.self,from:InstalledMinigames.data("rhythm-puzzle-v4.json"))
+
+        // The stairs' own model still starts from the installed catalog, before any request.
+        let stairMemory=MelodyRunModel(connection:connection,stageMode:true); defer { stairMemory.stop() }
+        XCTAssertNotNil(stairMemory.catalog)
+        XCTAssertTrue(requested.isEmpty)
+
+        let memory=MelodyRunModel(connection:connection,stageMode:true,installedContent:false); defer { memory.stop() }
+        XCTAssertNil(memory.catalog,"Daily must not start from the installed stair-only catalog")
+        await memory.prepareContent(); await memory.prepareDailyPool()
+        XCTAssertNil(memory.error)
+        let memoryPool=try XCTUnwrap(memory.dailyPool)
+        let stairCourse=try await DrillStageCourse.current(connection:connection)
+        XCTAssertEqual(memoryPool,DailyMinigamePool(course:stairCourse,memory:memory.catalog),"Daily leaves out the installed stairs' questions")
+        memory.newDailySet(difficulty:.beginner)
+        XCTAssertNil(memory.error)
+        XCTAssertEqual(memory.setExcerpts.count,MemoryDifficulty.beginner.barPlan.count)
+        XCTAssertTrue(memory.setExcerpts.allSatisfy { !memoryPool.stageMemorySources.contains($0.sourceId) })
+
+        let rhythm=RhythmPuzzleModel(connection:connection,stageMode:true,installedContent:false); defer { rhythm.close() }
+        XCTAssertNil(rhythm.catalog)
+        await rhythm.prepareContent(); await rhythm.prepareDailyPool()
+        XCTAssertNil(rhythm.error)
+        XCTAssertNotEqual(rhythm.catalog?.version,installedRhythm.version)
+        let rhythmPool=try XCTUnwrap(rhythm.dailyPool)
+        rhythm.newDailySet(difficulty:.beginner)
+        XCTAssertNil(rhythm.error)
+        let draft=try XCTUnwrap(rhythm.draft)
+        XCTAssertGreaterThan(draft.setIds.count,1)
+        let rounds=try XCTUnwrap(rhythm.catalog).rounds.filter { draft.setIds.contains($0.id) }
+        XCTAssertEqual(rounds.count,draft.setIds.count)
+        XCTAssertTrue(rounds.allSatisfy { !rhythmPool.stageRhythmQuestions.contains($0.questionId) })
+        XCTAssertEqual(requested,Set(files.keys),"Daily reads the server catalogs, not the installed ones")
+    }
+
     func testWritingKeepsFooterLockedAcrossSuccessiveStrokesAndUnlocksAfterLift() async throws {
         let drawing=DrawingController()
         drawing.beginUsingTool(); XCTAssertTrue(drawing.suppressesControls)

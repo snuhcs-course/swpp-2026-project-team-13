@@ -15,6 +15,9 @@ import SwiftUI
     private var catalogHash = ""
     private var fixedStageBpm: Double?
     private let stageMode: Bool
+    private let connection: RhythmConnection?
+    // What Daily Training may draw from; loaded with the stairs' course before a Daily set starts.
+    @Published private(set) var dailyPool: DailyMinigamePool?
     private var stagedSources: [String:MelodySource] = [:]
     private var setId = UUID()
     private var records: [MemoryPlayRecord] = []
@@ -22,11 +25,14 @@ import SwiftUI
     private var currentRecordId: UUID?
     private var store: MemoryRunStore?
     private var transition: Task<Void,Never>?
-    private var transitionPending = false
+    // True from 다음/다시 풀기 until the next question is on screen; the answered one stays shown meanwhile.
+    @Published private(set) var advancing = false
     private var inputStarted: TimeInterval?
     var excerpt: MemoryExcerpt? { setExcerpts.indices.contains(setIndex) ? setExcerpts[setIndex] : nil }
     var setCount: Int { setExcerpts.isEmpty ? difficulty.barPlan.count : setExcerpts.count }
     var isLastRound: Bool { setIndex+1 >= setCount }
+    // The set's last question has been answered, so the set can end. False while the next question loads.
+    var showsSetEnd: Bool { page == .result && isLastRound && !advancing }
     var tempoLabel: String {
         if let q=question, q.collection == "classical", let bpm=q.tempoDisplayBpm, let unit=q.tempoBeatUnit {
             let symbol=unit == "dotted_half" ? "𝅗𝅥." : unit == "dotted_quarter" ? "♩." : unit == "half" ? "𝅗𝅥" : "♩"
@@ -80,7 +86,7 @@ import SwiftUI
     private var freeRecall = false
     private var lastWindow: Int?
     var question: MelodyQuestion? { questions.first { $0.id == selection } }
-    var canEnter: Bool { page == .playing && !awaitingStart && !tutorialSuspended && !paused && !working && !transitionPending && (freeRecall || inputReady) }
+    var canEnter: Bool { page == .playing && !awaitingStart && !tutorialSuspended && !paused && !working && !advancing && (freeRecall || inputReady) }
     var allEntered: Bool { answers?.pitches.allSatisfy { $0 != nil } == true }
     var currentCount: Int {
         guard let round, let answers else { return 0 }
@@ -108,10 +114,12 @@ import SwiftUI
         }
     }
 
-    init(connection: RhythmConnection? = nil, stageMode: Bool = false) {
-        self.stageMode = stageMode
+    // installedContent: the stairs play the installed fixed catalog. Daily Training passes false,
+    // because the installed catalog holds only stair melodies and Daily leaves every one of them out.
+    init(connection: RhythmConnection? = nil, stageMode: Bool = false, installedContent: Bool = true) {
+        self.stageMode = stageMode; self.connection = connection
         do {
-            if stageMode, InstalledMinigames.available, connection?.demo != true {
+            if stageMode, installedContent, InstalledMinigames.available, connection?.demo != true {
                 usingInstalledContent = true
                 try installCatalog(InstalledMinigames.data("memory-run-v3.json"),groove:InstalledMinigames.data("memory-groove-v2.json"))
             } else if let connection, !connection.demo { contentProvider = try TrainingContentProvider(connection:connection) }
@@ -227,28 +235,34 @@ import SwiftUI
         let candidates = questions.filter { $0.id != selection }
         if let next = (candidates.isEmpty ? questions : candidates).randomElement() { selection = next.id }
     }
-    func newSet() {
+    func newSet(excludingSources excluded: Set<String> = []) {
         fixedStageBpm = nil
-        guard let catalog, !working, !transitionPending else { return }
+        guard let catalog, !working, !advancing else { return }
         do {
             endObservation(outcome:"abandoned")
             var rng = SystemRandomNumberGenerator()
             let heard = records.filter { $0.listenStarts > 0 }
             setExcerpts = try catalog.makeSet(level:difficulty,mode:settings.mode,
-                recentSourceIds:heard.suffix(20).map(\.sourceId),recentFingerprints:Set(heard.suffix(40).map(\.fingerprint)),using:&rng)
+                recentSourceIds:heard.suffix(20).map(\.sourceId),recentFingerprints:Set(heard.suffix(40).map(\.fingerprint)),excludedSourceIds:excluded,using:&rng)
             setIndex = 0; setScores = Array(repeating:nil,count:setExcerpts.count); setId = UUID()
             queueStart()
         } catch { self.error = error.localizedDescription }
     }
-    // Daily Training plays one question of a regular set.
-    func newDailyRound(difficulty: MemoryDifficulty) {
+    // Daily Training plays a whole set at the user's difficulty, from melodies the stairs do not use.
+    func newDailySet(difficulty: MemoryDifficulty) {
+        guard let dailyPool else { error = error ?? DailyMinigamePool.unavailable; return }
         settings.mode = .memory; self.difficulty = difficulty
-        newSet()
-        guard setExcerpts.count > 1 else { return }
-        setExcerpts = [setExcerpts[0]]; setScores = [nil]
+        newSet(excludingSources:dailyPool.stageMemorySources)
+    }
+    func prepareDailyPool() async {
+        guard dailyPool == nil else { return }
+        do {
+            let course = try await DrillStageCourse.current(connection:connection)
+            try Task.checkCancellation(); dailyPool = DailyMinigamePool(course:course,memory:catalog)
+        } catch { if !Task.isCancelled { self.error = DailyMinigamePool.unavailable+"\n"+error.localizedDescription } }
     }
     func newStageRound(_ q: DrillStageQuestion) {
-        guard !working, !transitionPending else { return }
+        guard !working, !advancing else { return }
         guard let catalog,
               let excerpt=catalog.excerpts.first(where:{ $0.id==q.catalogId }), excerpt.bars==2,
               let source=catalog.sources.first(where:{ $0.id==excerpt.sourceId }), source.sha256==q.sourceSha256 else {
@@ -261,18 +275,18 @@ import SwiftUI
     private func queueStart(afterDelay: Bool = true) {
         transition?.cancel()
         stopReplay()
-        transitionPending = true
+        advancing = true
         transition = Task { [weak self] in
             await self?.start(afterDelay:afterDelay)
-            self?.transitionPending = false
+            self?.advancing = false
         }
     }
     func next() {
-        guard page == .result, !working, !transitionPending else { return }
+        guard page == .result, !working, !advancing else { return }
         if setIndex+1 >= setExcerpts.count { stopReplay(); page = .summary; return }
         setIndex += 1; queueStart()
     }
-    func retry() { guard page == .result, !working, !transitionPending else { return }; queueStart() }
+    func retry() { guard page == .result, !working, !advancing else { return }; queueStart() }
     func start(afterDelay: Bool = false) async {
         if let excerpt {
             selection = excerpt.sourceId; settings.startBar = excerpt.first; settings.bars = excerpt.bars
@@ -306,7 +320,7 @@ import SwiftUI
         } catch { audio.stop(); endObservation(outcome:"technical_error"); page = .setup; self.error = error.localizedDescription }
     }
     func startPreparedRound() {
-        guard awaitingStart, !tutorialSuspended, !working, !transitionPending, round != nil else { return }
+        guard awaitingStart, !tutorialSuspended, !working, !advancing, round != nil else { return }
         do {
             try audio.prepare()
             awaitingStart = false; manualStartRequired = false; paused = false
@@ -458,7 +472,7 @@ import SwiftUI
         endObservation(outcome:"submitted")
     }
     func pause() {
-        if working || transitionPending { transition?.cancel(); transition = nil; transitionPending = false; working = false; page = .setup; audio.stop(); return }
+        if working || advancing { transition?.cancel(); transition = nil; advancing = false; working = false; page = .setup; audio.stop(); return }
         guard page == .playing, !awaitingStart else { stopReplay(); audio.stop(); return }
         runner?.cancel(); runner = nil; paused = true; audio.stop()
         accumulateInputTime(); mutateRecord { $0.interruptions += 1 }
@@ -473,7 +487,7 @@ import SwiftUI
     }
     func setup() { stop(); page = .setup }
     func stop() {
-        transition?.cancel(); transition = nil; transitionPending = false; working = false
+        transition?.cancel(); transition = nil; advancing = false; working = false
         runner?.cancel(); runner = nil; audio.stop(); replaying = nil; awaitingStart = false
         endObservation(outcome:"abandoned")
     }

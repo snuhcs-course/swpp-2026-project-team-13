@@ -14,7 +14,7 @@ struct MainHomeView: View {
         var inDevelopment: Bool { if case .inDevelopment = action { return true }; return false }
     }
     private let entries = [
-        Entry(id: "daily", title: "Daily Training", symbol: "sun.max", detail: "미니게임 2개와 Practice 2문제를 매일 새로 풀어요", action: .daily),
+        Entry(id: "daily", title: "Daily Training", symbol: "sun.max", detail: "미니게임 2세트와 Practice 2문제를 매일 새로 풀어요", action: .daily),
         Entry(id: "drill", title: "Minigames", symbol: "pianokeys", detail: "건반 계단을 한 칸씩 오르며 미니게임을 풀어요", action: .open(.minigames), needsServer: false),
         Entry(id: "practice", title: "Practice", symbol: "pencil", detail: StudyMode.practice.detail, action: .open(.home)),
         Entry(id: "exam", title: "Exam", symbol: "music.note.list", detail: StudyMode.exam.detail, action: .recommendedExam, accent: true),
@@ -43,6 +43,7 @@ struct MainHomeView: View {
             .scrollDisabled(keyboard && proxy.size.height >= 620)
         }
         .background(SolfegeTheme.soft.ignoresSafeArea())
+        .task(id: model.profile?.id) { model.loadDailyStreak() }
     }
 
     private var topBar: some View {
@@ -119,6 +120,7 @@ struct MainHomeView: View {
         let title: Color = unavailable ? SolfegeTheme.softInk : entry.accent ? .white : SolfegeTheme.ink
         let symbol: Color = unavailable ? SolfegeTheme.softInk : entry.accent ? .white : SolfegeTheme.violet
         let detail: Color = unavailable ? SolfegeTheme.softInk : entry.accent ? .white : SolfegeTheme.muted
+        let streak = model.dailyStreakCount()
         return Button {
             switch entry.action {
             case .open(let screen): model.navigate(screen)
@@ -135,6 +137,10 @@ struct MainHomeView: View {
                         Text("개발 중").font(.system(size: 13, weight: .bold)).foregroundStyle(SolfegeTheme.softInk)
                             .padding(.horizontal, 10).padding(.vertical, 5).background(.white, in: Capsule())
                     }
+                }
+                if entry.id == "daily", !entry.inDevelopment, streak > 0 {
+                    DailyStreakLabel(days: streak, size: large ? 15 : 14, icon: unavailable ? SolfegeTheme.softInk : SolfegeTheme.violet,
+                                     text: unavailable ? SolfegeTheme.softInk : SolfegeTheme.deepViolet)
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(entry.title).font(.system(size: large ? 30 : 24, weight: .heavy, design: .rounded)).foregroundStyle(title).lineLimit(2).minimumScaleFactor(0.8)

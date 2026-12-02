@@ -6,6 +6,12 @@
 	objectVersion = 77;
 	objects = {
 
+/* Begin PBXBuildFile section */
+		C00000000000000000000011 /* FirebaseAnalyticsCore in Frameworks */ = {isa = PBXBuildFile; productRef = C00000000000000000000021 /* FirebaseAnalyticsCore */; };
+		C00000000000000000000012 /* FirebaseCrashlytics in Frameworks */ = {isa = PBXBuildFile; productRef = C00000000000000000000022 /* FirebaseCrashlytics */; };
+		C00000000000000000000013 /* FirebasePerformance in Frameworks */ = {isa = PBXBuildFile; productRef = C00000000000000000000023 /* FirebasePerformance */; };
+/* End PBXBuildFile section */
+
 /* Begin PBXContainerItemProxy section */
 		B00000000000000000000003 /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
@@ -55,6 +61,9 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				C00000000000000000000011 /* FirebaseAnalyticsCore in Frameworks */,
+				C00000000000000000000012 /* FirebaseCrashlytics in Frameworks */,
+				C00000000000000000000013 /* FirebasePerformance in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -98,21 +107,6 @@
 		};
 /* End PBXGroup section */
 
-/* Begin PBXShellScriptBuildPhase section */
-		A00000000000000000000014 /* Select bundled content */ = {
-			isa = PBXShellScriptBuildPhase;
-			alwaysOutOfDate = 1;
-			buildActionMask = 2147483647;
-			files = ();
-			inputPaths = ();
-			outputPaths = ();
-			name = "Select bundled content";
-			runOnlyForDeploymentPostprocessing = 0;
-			shellPath = /bin/sh;
-			shellScript = "python3 \"$PROJECT_DIR/../../scripts/app_content_policy.py\" --app \"$TARGET_BUILD_DIR/$WRAPPER_NAME\"\n";
-		};
-/* End PBXShellScriptBuildPhase section */
-
 /* Begin PBXNativeTarget section */
 		A00000000000000000000010 /* IPadApp */ = {
 			isa = PBXNativeTarget;
@@ -122,6 +116,7 @@
 				A00000000000000000000012 /* Frameworks */,
 				A00000000000000000000013 /* Resources */,
 				A00000000000000000000014 /* Select bundled content */,
+				C00000000000000000000030 /* Upload Crashlytics symbols */,
 			);
 			buildRules = (
 			);
@@ -132,6 +127,9 @@
 			);
 			name = IPadApp;
 			packageProductDependencies = (
+				C00000000000000000000021 /* FirebaseAnalyticsCore */,
+				C00000000000000000000022 /* FirebaseCrashlytics */,
+				C00000000000000000000023 /* FirebasePerformance */,
 			);
 			productName = IPadApp;
 			productReference = A00000000000000000000001 /* IPadApp.app */;
@@ -181,6 +179,9 @@
 				Base,
 			);
 			mainGroup = A00000000000000000000006;
+			packageReferences = (
+				C00000000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A00000000000000000000007 /* Products */;
 			projectDirPath = "";
@@ -208,6 +209,42 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		A00000000000000000000014 /* Select bundled content */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+			);
+			name = "Select bundled content";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "python3 \"$PROJECT_DIR/../../scripts/app_content_policy.py\" --app \"$TARGET_BUILD_DIR/$WRAPPER_NAME\"\n";
+		};
+		C00000000000000000000030 /* Upload Crashlytics symbols */ = {
+			isa = PBXShellScriptBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputPaths = (
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}",
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Resources/DWARF/${PRODUCT_NAME}",
+				"${DWARF_DSYM_FOLDER_PATH}/${DWARF_DSYM_FILE_NAME}/Contents/Info.plist",
+				"$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)",
+			);
+			name = "Upload Crashlytics symbols";
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "plist=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/GoogleService-Info.plist\"\n# CI and builds without a Firebase config skip the upload; telemetry is off in those apps anyway.\nif [ \"$PLATFORM_NAME\" != iphoneos ] || [ ! -f \"$plist\" ]; then echo \"Crashlytics dSYM upload skipped\"; exit 0; fi\nrun=\"${BUILD_DIR%/Build/*}/SourcePackages/checkouts/firebase-ios-sdk/Crashlytics/run\"\nif [ ! -x \"$run\" ]; then echo \"warning: Crashlytics run script not found at $run\"; exit 0; fi\n\"$run\"\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
 		A00000000000000000000011 /* Sources */ = {
@@ -240,7 +277,7 @@
 			buildSettings = {
 				CLANG_ENABLE_MODULES = YES;
 				CLANG_ENABLE_OBJC_ARC = YES;
-				DEBUG_INFORMATION_FORMAT = dwarf;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				ENABLE_TESTABILITY = YES;
 				GCC_OPTIMIZATION_LEVEL = 0;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
@@ -283,6 +320,10 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = org.snuhcs.team13.ipadapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -310,6 +351,10 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 0.1.0;
+				OTHER_LDFLAGS = (
+					"$(inherited)",
+					"-ObjC",
+				);
 				PRODUCT_BUNDLE_IDENTIFIER = org.snuhcs.team13.ipadapp;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
@@ -385,6 +430,35 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		C00000000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/firebase/firebase-ios-sdk";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 13.2.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		C00000000000000000000021 /* FirebaseAnalyticsCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C00000000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseAnalyticsCore;
+		};
+		C00000000000000000000022 /* FirebaseCrashlytics */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C00000000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebaseCrashlytics;
+		};
+		C00000000000000000000023 /* FirebasePerformance */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = C00000000000000000000001 /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */;
+			productName = FirebasePerformance;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = A00000000000000000000040 /* Project object */;
 }

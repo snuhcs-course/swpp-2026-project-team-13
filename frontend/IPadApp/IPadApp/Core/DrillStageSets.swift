@@ -71,3 +71,18 @@ struct DrillSetAttempt: Codable {
         results.count==questionIds.count && results.indices.contains(index)
     }
 }
+
+// Daily Training draws its minigame sets from everything the Minigames stairs do not use:
+// no Memory run melody (source) and no Rhythm puzzle question that appears in any stage.
+struct DailyMinigamePool: Equatable {
+    static let unavailable = "오늘의 트레이닝 문제를 준비하지 못했어요."
+    var stageMemorySources: Set<String>
+    var stageRhythmQuestions: Set<UUID>
+    init(course: DrillStageCourse, memory: MemoryCatalog?) {
+        let questions = { (game: DrillGame) in course.stages.filter { $0.game == game }.flatMap(\.questions) }
+        let sources = Dictionary(memory?.excerpts.map { ($0.id, $0.sourceId) } ?? [], uniquingKeysWith: { a, _ in a })
+        // Excerpt ids read "<source>:v1:<first bar>:<bars>", so an excerpt missing from a sample catalog still names its melody.
+        stageMemorySources = Set(questions(.memoryRun).compactMap(\.catalogId).map { sources[$0] ?? String($0.split(separator: ":").first ?? "") })
+        stageRhythmQuestions = Set(questions(.rhythmPuzzle).compactMap { UUID(uuidString: $0.questionId) })
+    }
+}

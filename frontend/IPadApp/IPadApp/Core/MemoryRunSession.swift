@@ -59,14 +59,17 @@ struct MemoryCatalog: Codable {
         }
         for i in excerpts.indices { excerpts[i].grooveEligible = !excluded.contains(excerpts[i].id) }
     }
+    // `excludedSourceIds` keeps whole melodies out of the set (Daily Training leaves out the stairs' melodies).
     func makeSet<R: RandomNumberGenerator>(level: MemoryDifficulty, mode: MelodyMode = .memory,
-        recentSourceIds: [String] = [], recentFingerprints: Set<String> = [], using rng: inout R) throws -> [MemoryExcerpt] {
+        recentSourceIds: [String] = [], recentFingerprints: Set<String> = [], excludedSourceIds: Set<String> = [],
+        using rng: inout R) throws -> [MemoryExcerpt] {
         var chosen: [MemoryExcerpt] = []
         let sourceMap = Dictionary(uniqueKeysWithValues:sources.map { ($0.id,$0) })
         for (index,bars) in level.barPlan.enumerated() {
             let used = Set(chosen.map(\.sourceId)), patterns = Set(chosen.map(\.fingerprint))
             var candidates = excerpts.filter {
                 $0.bars == bars && !used.contains($0.sourceId) && !patterns.contains($0.fingerprint)
+                    && !excludedSourceIds.contains($0.sourceId)
                     && (mode != .groove || $0.grooveEligible == true)
                     && (level != .beginner || $0.beginnerEligible)
                     && (level != .beginner || index >= 2 || ($0.attacks <= 5 && $0.pitchRange <= 5 && $0.largestInterval <= 2))

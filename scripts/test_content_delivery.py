@@ -54,6 +54,15 @@ class ContentDeliveryTests(unittest.TestCase):
         for source in memory['sources']:
             self.assertIn(source['file'],keep)
             self.assertEqual(sha((RESOURCES/source['file']).read_bytes()),source['sha256'])
+        # Daily Training leaves out the stairs' melodies; the sample still holds a beginner set without them.
+        bank=read(RESOURCES/index['files']['memory-run-v3'])
+        stairs=read(RESOURCES/'drill-stage-sets-v3.json') if (RESOURCES/'drill-stage-sets-v3.json').exists() else read(RESOURCES/index['files']['drill-stage-sets-v3'])
+        stair_sources={q['catalog_id'].split(':')[0] for s in stairs['stages'] if s['game']=='memoryRun' for q in s['questions']}
+        daily={e['sourceId'] for e in bank['excerpts'] if e['bars']==2 and e['sourceId'] not in stair_sources
+               and e['beginnerEligible'] and e['attacks']<=5 and e['pitchRange']<=5 and e['largestInterval']<=2}
+        self.assertGreaterEqual(len(daily),4)
+        for source in bank['sources']:self.assertIn(source['file'],keep)
+        self.assertEqual(read(RESOURCES/index['files']['memory-groove-v2'])['catalogSha256'],sha((RESOURCES/index['files']['memory-run-v3']).read_bytes()))
         groove=read(RESOURCES/index['files']['memory-groove-v1'])
         self.assertEqual(groove['catalogSha256'],sha((RESOURCES/index['files']['memory-run-v2']).read_bytes()))
         rhythm=read(RESOURCES/index['files']['rhythm-puzzle-v3'])

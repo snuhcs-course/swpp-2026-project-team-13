@@ -22,7 +22,8 @@ services:
     environment:
       POSTGRES_HOST: db
     ports:
-      - "8000:8000"
+      # The team server sets API_PUBLISH=127.0.0.1:8000 so only nginx and SSH tunnels reach gunicorn.
+      - "${API_PUBLISH:-8000}:8000"
     volumes:
       - answer_data:/app/media
       - ./backend/.local:/app/.local

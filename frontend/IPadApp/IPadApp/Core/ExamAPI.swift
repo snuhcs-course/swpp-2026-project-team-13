@@ -139,8 +139,12 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
         for trial in 0..<3 {
             do {
                 guard isCurrent() else { throw CancellationError() }
+                // One timing per attempt, whether it ends in a response, an error or cancellation.
+                let finish = HTTPInstrumentation.begin?(request); var statusCode: Int?; var received = 0
+                defer { finish?(statusCode, received) }
                 let (bytes, rawResponse) = try await session.bytes(for: request, delegate: redirectDelegate)
                 guard let response = rawResponse as? HTTPURLResponse else { throw SolfegeError.transport("잘못된 HTTP 응답입니다.") }
+                statusCode = response.statusCode
                 guard isCurrent() else { throw CancellationError() }
                 if response.statusCode == 401, request.value(forHTTPHeaderField: "Authorization") != nil { onUnauthorized() }
                 let success = (200...299).contains(response.statusCode)
@@ -151,6 +155,7 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
                     guard data.count < cap else { throw SolfegeError.transport("서버 파일이 허용 용량을 초과했습니다.") }
                     data.append(byte)
                 }
+                received = data.count
                 guard isCurrent() else { throw CancellationError() }
                 if success {
                     // A 204 has neither a JSON body nor a required MIME header.

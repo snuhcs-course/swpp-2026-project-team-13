@@ -37,6 +37,8 @@ import SwiftUI
     private var currentRoundIds: Set<String> = []
     private var closed = false
     private let stageMode: Bool
+    // What Daily Training may draw from; loaded with the stairs' course before a Daily set starts.
+    @Published private(set) var dailyPool: DailyMinigamePool?
     private var stageCommitted = false
     private var preservedDraft: RhythmDraft?
     private var committedJournal = RhythmJournal()
@@ -69,11 +71,13 @@ import SwiftUI
         }
         return ""
     }
-    init(connection: RhythmConnection?, stageMode: Bool = false) {
+    // installedContent: the stairs play the installed fixed catalog. Daily Training passes false,
+    // because the installed catalog holds only stair questions and Daily leaves every one of them out.
+    init(connection: RhythmConnection?, stageMode: Bool = false, installedContent: Bool = true) {
         self.stageMode = stageMode
         self.connection = connection
         do {
-            if stageMode, InstalledMinigames.available, connection?.demo != true {
+            if stageMode, installedContent, InstalledMinigames.available, connection?.demo != true {
                 try installCatalog(InstalledMinigames.data("rhythm-puzzle-v4.json"),ink:InstalledMinigames.data("rhythm-engraving-v4.json"),legacy:[])
             } else if let connection, !connection.demo { contentProvider = try TrainingContentProvider(connection:connection) }
             else {
@@ -156,10 +160,18 @@ import SwiftUI
         close(); journal=committedJournal; stageCommitted=false
         selectedTiePiece=nil; tieMode=false; message=""; missingPosition=nil; page = .setup
     }
-    // Daily Training plays the first round of a regular set.
-    func newDailyRound(difficulty: MemoryDifficulty) {
+    // Daily Training plays a whole set at the user's difficulty, from questions the stairs do not use.
+    func newDailySet(difficulty: MemoryDifficulty) {
+        guard let dailyPool else { error = error ?? DailyMinigamePool.unavailable; return }
         level = difficulty.rawValue
-        newSet(limit:1)
+        newSet(excludingQuestions:dailyPool.stageRhythmQuestions)
+    }
+    func prepareDailyPool() async {
+        guard dailyPool == nil else { return }
+        do {
+            let course = try await DrillStageCourse.current(connection:connection)
+            try Task.checkCancellation(); dailyPool = DailyMinigamePool(course:course,memory:nil)
+        } catch { if !Task.isCancelled { self.error = DailyMinigamePool.unavailable+"\n"+error.localizedDescription } }
     }
     func newStageRound(_ q: DrillStageQuestion) {
         stageCommitted=false
@@ -172,11 +184,11 @@ import SwiftUI
         if draft?.finished == false { abandon() }
         begin(set:[round.id],index:0)
     }
-    func newSet(limit: Int? = nil) {
+    func newSet(excludingQuestions excluded: Set<UUID> = []) {
         stageCommitted=false
         guard let catalog, connection != nil, !storageFailed else { return }
         if draft != nil && draft?.finished == false { abandon() }
-        var bank = catalog; bank.rounds = bank.rounds.filter { currentRoundIds.contains($0.id) }
+        var bank = catalog; bank.rounds = bank.rounds.filter { currentRoundIds.contains($0.id) && !excluded.contains($0.questionId) }
         if level != "mixed" { bank.rounds = bank.rounds.filter { $0.level == level } }
         var history = journal.records
         if let draft, !history.contains(where: { $0.id == draft.record.id }) { history.append(draft.record) }
@@ -186,7 +198,7 @@ import SwiftUI
             recentRhythmKeys:Set(heard.suffix(40).compactMap { byId[$0.roundId]?.rhythmKey }))
         guard !selected.isEmpty else { error = "이 난이도의 문제가 없어요."; return }
         let ids = selected.map(\.id)
-        begin(set:limit.map { Array(ids.prefix($0)) } ?? ids,index:0)
+        begin(set:ids,index:0)
     }
     private func begin(set: [String], index: Int, hash: String? = nil) {
         guard let r = catalog?.rounds.first(where: { $0.id == set[index] }) else { return }

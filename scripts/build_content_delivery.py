@@ -106,6 +106,20 @@ def small_demo():
         payloads['drill-stage-sets-v2']=demo_course
         bank=read(RES/'memory-run-v3.json')
         needed={e['id'] for e in chosen}|{q['catalog_id'] for s in demo_course['stages'] if s['game']=='memoryRun' for q in s['questions']}
+        # Daily Training leaves out every melody the stairs use, so keep four easy
+        # phrases from other melodies for a beginner Daily set in the offline demo.
+        stairs=read(RES/'drill-stage-sets-v3.json') if (RES/'drill-stage-sets-v3.json').exists() else course
+        stair_sources={q['catalog_id'].split(':')[0] for s in stairs['stages'] if s['game']=='memoryRun' for q in s['questions']}
+        sampled={e['sourceId'] for e in bank['excerpts'] if e['id'] in needed}
+        daily=[]
+        for e in sorted(bank['excerpts'],key=lambda e:(e['score'],e['id'])):
+            if e['bars']!=2 or e['sourceId'] in stair_sources|sampled|{d['sourceId'] for d in daily}:continue
+            if e['fingerprint'] in {d['fingerprint'] for d in daily}:continue
+            if not (e['beginnerEligible'] and e['attacks']<=5 and e['pitchRange']<=5 and e['largestInterval']<=2):continue
+            daily.append(e)
+            if len(daily)==4:break
+        if len(daily)!=4:raise ValueError('Not enough Daily Training memory phrases outside the stairs')
+        needed|={e['id'] for e in daily}
         excerpts=[e for e in bank['excerpts'] if e['id'] in needed]
         source_ids={e['sourceId'] for e in excerpts}
         bank={**bank,'excerpts':excerpts,'sources':[s for s in bank['sources'] if s['id'] in source_ids]}

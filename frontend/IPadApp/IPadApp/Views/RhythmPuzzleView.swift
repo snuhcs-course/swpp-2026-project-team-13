@@ -16,7 +16,7 @@ struct RhythmPuzzleView: View {
     private let daily: DailyGameContext?
     private let stage: DrillStageContext?
     init(connection: RhythmConnection?, daily: DailyGameContext? = nil, stage: DrillStageContext? = nil, preparedGame: RhythmPuzzleModel? = nil) {
-        _game = StateObject(wrappedValue:preparedGame ?? RhythmPuzzleModel(connection:connection,stageMode:true)); self.daily = daily; self.stage = stage
+        _game = StateObject(wrappedValue:preparedGame ?? RhythmPuzzleModel(connection:connection,stageMode:true,installedContent:daily == nil)); self.daily = daily; self.stage = stage
     }
     var body: some View {
         GeometryReader { geometry in
@@ -59,7 +59,9 @@ struct RhythmPuzzleView: View {
         .overlay { if game.contentLoading { ProgressView("문제를 준비하고 있어요").padding(24).background(.regularMaterial,in:RoundedRectangle(cornerRadius:18)) } }
         .task {
             game.requireManualStart(); stage?.activity(false)
-            await game.prepareContent(); guard !Task.isCancelled else { return }
+            await game.prepareContent()
+            if daily != nil { await game.prepareDailyPool() }
+            guard !Task.isCancelled else { return }
             game.sync(); game.makeExport()
             if let stage { game.newStageRound(stage.question) } else { startDaily() }
             if stage == nil && daily == nil && !TutorialHistory.hasSeen(.rhythmPuzzle, scope: tutorialScope) { openTutorial() }
@@ -79,7 +81,8 @@ struct RhythmPuzzleView: View {
             }) { showingSpecialHint = true }
         }
         .onChange(of:game.draft?.finished == true) { _, finished in if finished {
-            if let daily { do { try game.commitStage(); daily.finished() } catch { game.error=error.localizedDescription } }
+            // Every answered round is kept; the Daily item is done only when the set's last round is.
+            if let daily { do { try game.commitStage(); if lastRound { daily.finished() } } catch { game.error=error.localizedDescription } }
             let correct=game.draft?.record.outcome == "correct"
             stage?.report(DrillRoundResult(accuracy:correct ? 100 : 0,revealed:!correct,elapsedMs:0))
         } }
@@ -108,7 +111,9 @@ struct RhythmPuzzleView: View {
                 Button("계속 풀기",role:.cancel) { game.activate() }
                 Button("정답 보기",role:.destructive) { stage?.acknowledgeReveal(); game.revealAndSkip() }
             } else {
-                if game.catalog == nil { Button("다시 시도") { Task { await game.prepareContent(); startDaily() } } }
+                if game.catalog == nil || (daily != nil && game.dailyPool == nil) {
+                    Button("다시 시도") { Task { await game.prepareContent(); if daily != nil { await game.prepareDailyPool() }; startDaily() } }
+                }
                 if game.storageFailed { Button("저장 다시 시도") { game.retryStorage() } }
                 Button("확인") { game.error=nil }
             }
@@ -141,7 +146,7 @@ struct RhythmPuzzleView: View {
     private func play(_ round: RhythmRound, draft: RhythmDraft, compact: Bool, width: CGFloat) -> some View {
         VStack(alignment:.leading,spacing:14) {
             if let stage { DrillSetProgress(results:stage.results,index:stage.index) }
-            else if let daily { DailyProgressBar(done:daily.done,current:daily.index) } else { HStack(spacing:7) {
+            else { HStack(spacing:7) {
                 ForEach(draft.setIds.indices,id:\.self) { i in Capsule().fill(i < draft.index || (i == draft.index && draft.finished) ? SolfegeTheme.violet : SolfegeTheme.violet.opacity(0.13)).frame(height:6) }
                 Text("\(draft.index+1)/\(draft.setIds.count)").font(.caption.monospacedDigit()).padding(.leading,8)
             } }
@@ -224,7 +229,7 @@ struct RhythmPuzzleView: View {
                 if game.awaitingStart {
                     Button("시작") { stage?.activity(true); game.startPreparedRound() }.buttonStyle(PrimaryButton()).frame(width: 150)
                         .accessibilityIdentifier("rhythm-start")
-                } else if draft.finished, let daily { DailyNextButton(nextTitle:daily.nextTitle) { game.close(); daily.next() } }
+                } else if draft.finished, let daily, lastRound { DailyNextButton(nextTitle:daily.nextTitle,compact:false) { game.close(); daily.next() } }
                 else if draft.finished, let stage {
                     Button(stage.nextTitle,action:stage.next).buttonStyle(PrimaryButton()).frame(width:150).accessibilityIdentifier("drill-stage-next")
                 }
@@ -260,10 +265,11 @@ struct RhythmPuzzleView: View {
             }
         }.padding(.vertical,32)
     }
-    // Daily Training and a Drill stage skip setup and open one round at their difficulty.
+    private var lastRound: Bool { game.draft.map { $0.index+1 >= $0.setIds.count } ?? true }
+    // Daily Training opens a whole set and a Drill stage one round, both at their difficulty.
     private func startDaily() {
         guard game.page == .setup else { return }
-        if let daily { game.newDailyRound(difficulty:daily.difficulty) }
+        if let daily { game.newDailySet(difficulty:daily.difficulty) }
         else if let stage { game.newStageRound(stage.question) }
     }
     // Shown only if the stage's round could not start (content or storage failed).
@@ -276,7 +282,7 @@ struct RhythmPuzzleView: View {
         }.frame(maxWidth:.infinity).padding(.vertical,80)
     }
     private func back() {
-        if stage != nil || (game.page == .playing && !(daily != nil && game.draft?.finished == true)) { game.pause(); confirmingExit=true; return }
+        if stage != nil || (game.page == .playing && !(daily != nil && game.draft?.finished == true && lastRound)) { game.pause(); confirmingExit=true; return }
         leave()
     }
     private func leave() {

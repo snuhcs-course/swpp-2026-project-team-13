@@ -27,14 +27,20 @@ import XCTest
         XCTAssertFalse(model.isUnfinished(try XCTUnwrap(model.history.first { $0.id == id })))
     }
 
-    func testResumeKeepsPracticeUntilSelfAssessed() async throws {
+    func testSubmittedPracticeLeavesTheResumeSlotForHistory() async throws {
         let model = AppModel(demoScope:demoScope); model.demo = true; await model.connect()
         let summary = try XCTUnwrap(model.questions.first)
         await model.choose(summary.id, mode: .practice); await model.begin(); await model.start(); model.player.pause()
+        let id = try XCTUnwrap(model.session?.id)
+        XCTAssertEqual(model.resumablePractice?.id, id, "An unsubmitted draft holds the one Practice resume slot")
+        XCTAssertTrue(model.isUnfinished(try XCTUnwrap(model.history.first { $0.id == id })))
         await model.submit()
         XCTAssertNil(model.error); XCTAssertEqual(model.session?.attempt.status, "submitted")
-        XCTAssertTrue(model.isUnfinished(try XCTUnwrap(model.history.first { $0.id == model.session?.id })))
-        XCTAssertEqual(model.resumablePractice?.id, model.session?.id)
+        // A submitted answer belongs to history, even before self-assessment.
+        let record = try XCTUnwrap(model.history.first { $0.id == id })
+        XCTAssertFalse(model.isUnfinished(record))
+        XCTAssertNil(model.resumablePractice)
+        XCTAssertTrue(model.canOpenHistoryRecord(record))
     }
 
     func testLogoutReturnsToHomeForTheNextAccount() async {
