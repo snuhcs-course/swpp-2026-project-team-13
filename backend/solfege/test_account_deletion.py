@@ -67,6 +67,9 @@ class AccountFlow:
         return client.post("/api/v1/" + path, data, format="json", HTTP_IDEMPOTENCY_KEY=str(uuid.uuid4()))
 
     def started_attempt(self, client, mode="exam"):
+        if mode == "exam":
+            from .ai_consent import VERSION
+            self.assertEqual(client.post('/api/v1/me/ai-consent/',{'version':VERSION,'accepted':True},format='json').status_code,200)
         response = client.get("/api/v1/questions/" if mode == "practice" else "/api/v1/questions/recommended/")
         self.assertEqual(response.status_code, 200, response.data)
         question = response.data["results"][0] if mode == "practice" else response.data
@@ -224,7 +227,7 @@ class AccountDeletionTests(AccountFlow, TemporaryMedia, TestCase):
 
     @override_settings(PASSWORD_HASHERS=FAST_HASHERS, SIGNUP_ENABLED=True, SIGNUP_MAX_SUCCESSES_PER_IP=20, SIGNUP_MAX_REQUESTS_PER_IP=30)
     def test_username_can_sign_up_again_with_a_new_identity(self):
-        form = {"username": "student01", "display_name": "연습생", "password": "quiet-lantern-48"}
+        form = {"username": "student01", "display_name": "연습생", "password": "quiet-lantern-48", "age_over_14":True}
         first = APIClient().post("/api/v1/auth/signup/", form, format="json")
         self.assertEqual(first.status_code, 201, first.data)
         client = APIClient()
@@ -244,7 +247,7 @@ class AccountDeletionTests(AccountFlow, TemporaryMedia, TestCase):
 
     @override_settings(SIGNUP_ENABLED=True, PASSWORD_HASHERS=FAST_HASHERS, SIGNUP_MAX_SUCCESSES_PER_IP=1, SIGNUP_MAX_REQUESTS_PER_IP=30)
     def test_deletion_does_not_give_back_a_signup_success(self):
-        form = {"username": "student01", "display_name": "연습생", "password": "quiet-lantern-48"}
+        form = {"username": "student01", "display_name": "연습생", "password": "quiet-lantern-48", "age_over_14":True}
         first = APIClient().post("/api/v1/auth/signup/", form, format="json")
         client = APIClient()
         client.credentials(HTTP_AUTHORIZATION="Bearer " + first.data["access_token"])

@@ -4,6 +4,8 @@ from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 from solfege.auth_views import purge_stale_throttles
 from solfege.grading import claim_job, execute_job
+from solfege.retention import purge_beta_accounts
+from solfege.support import purge_support_messages
 
 PURGE_INTERVAL_SECONDS = 3600
 
@@ -19,6 +21,10 @@ class Command(BaseCommand):
                 close_old_connections()
                 if time.monotonic() >= next_purge:
                     purge_stale_throttles()
+                    purge_support_messages()
+                    expired=purge_beta_accounts(dry_run=False)
+                    if expired['deleted']:
+                        self.stdout.write(f"beta_retention_deleted={expired['deleted']}")
                     next_purge = time.monotonic() + PURGE_INTERVAL_SECONDS
                 job = claim_job()
                 if job:

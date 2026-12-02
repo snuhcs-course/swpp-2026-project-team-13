@@ -65,9 +65,9 @@ import SwiftUI
         await restored.open(try XCTUnwrap(restored.resumablePractice))
         XCTAssertNil(restored.error); XCTAssertEqual(restored.screen, .exam)
         await restored.submit(); XCTAssertNil(restored.error)
-        XCTAssertEqual(restored.resumablePractice?.id, second.id, "Submission still needs self-assessment")
+        XCTAssertNil(restored.resumablePractice, "Submitted answers remain in history, outside the one draft slot")
         await restored.savePracticeAssessment(completed: false); XCTAssertNil(restored.error)
-        XCTAssertEqual(restored.resumablePractice?.id, second.id)
+        XCTAssertNil(restored.resumablePractice)
         await restored.savePracticeAssessment(completed: true); XCTAssertNil(restored.error)
         XCTAssertNil(restored.resumablePractice)
         let completed = AppModel(demoScope: scope); completed.demo = true

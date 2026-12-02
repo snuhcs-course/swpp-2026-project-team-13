@@ -11,6 +11,7 @@ import SwiftUI
     @Published private(set) var catalog: MemoryCatalog?
     @Published private(set) var contentLoading = false
     private var contentProvider: TrainingContentProvider?
+    private var usingInstalledContent = false
     private var catalogHash = ""
     private var fixedStageBpm: Double?
     private let stageMode: Bool
@@ -113,10 +114,15 @@ import SwiftUI
         }
     }
 
-    init(connection: RhythmConnection? = nil, stageMode: Bool = false) {
+    // installedContent: the stairs play the installed fixed catalog. Daily Training passes false,
+    // because the installed catalog holds only stair melodies and Daily leaves every one of them out.
+    init(connection: RhythmConnection? = nil, stageMode: Bool = false, installedContent: Bool = true) {
         self.stageMode = stageMode; self.connection = connection
         do {
-            if let connection, !connection.demo { contentProvider = try TrainingContentProvider(connection:connection) }
+            if stageMode, installedContent, InstalledMinigames.available, connection?.demo != true {
+                usingInstalledContent = true
+                try installCatalog(InstalledMinigames.data("memory-run-v3.json"),groove:InstalledMinigames.data("memory-groove-v2.json"))
+            } else if let connection, !connection.demo { contentProvider = try TrainingContentProvider(connection:connection) }
             else { try installCatalog(DemoContent.data("memory-run-v3"),groove:DemoContent.data("memory-groove-v2")) }
             let root = try LocalStore(scope:connection?.scope ?? "memory-run-guest").root
             let storage = try MemoryRunStore(root:root)
@@ -168,6 +174,7 @@ import SwiftUI
         if let cached = stagedSources[question.id] { return cached }
         let data: Data
         if let url = localURLs[question.id] { data = try Data(contentsOf:url) }
+        else if usingInstalledContent { data = try InstalledMinigames.data(question.file) }
         else if let contentProvider { data = try await contentProvider.data(question.file) }
         else if let url = Bundle.main.url(forResource:question.file,withExtension:nil) { data = try Data(contentsOf:url) }
         else { throw SolfegeError.invalidScore("문제 XML을 찾지 못했어요.") }

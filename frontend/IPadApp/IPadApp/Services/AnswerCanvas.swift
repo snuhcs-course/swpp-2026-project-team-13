@@ -13,6 +13,8 @@ import UniformTypeIdentifiers
     @Published var revision = 0
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
+    @Published private(set) var suppressesControls = false
+    private var controlRelease: Task<Void,Never>?
     private var undoObservation: AnyCancellable?
     var onChange: ((PKDrawing) -> Void)?
     init() {
@@ -28,13 +30,24 @@ import UniformTypeIdentifiers
     func updateTool() { canvas.tool = erasing ? PKEraserTool(.vector) : PKInkingTool(.pen, color: .black, width: penWidth) }
     func undo() { canvas.undoManager?.undo(); syncUndoState() }
     func redo() { canvas.undoManager?.redo(); syncUndoState() }
-    func load(_ drawing: PKDrawing) { canvas.drawing = drawing; canvas.undoManager?.removeAllActions(); revision += 1; syncUndoState() }
+    func load(_ drawing: PKDrawing) { controlRelease?.cancel(); suppressesControls=false; canvas.drawing = drawing; canvas.undoManager?.removeAllActions(); revision += 1; syncUndoState() }
     func syncUndoState() {
         let undo = canvas.undoManager?.canUndo == true, redo = canvas.undoManager?.canRedo == true
         if undo != canUndo { canUndo = undo }
         if redo != canRedo { canRedo = redo }
     }
-    func freeze(_ value: Bool) { canvas.isUserInteractionEnabled = !value }
+    func beginUsingTool() { controlRelease?.cancel(); suppressesControls=true }
+    func endUsingTool() {
+        controlRelease?.cancel()
+        controlRelease=Task { [weak self] in
+            do { try await Task.sleep(for:.milliseconds(350)) } catch { return }
+            self?.suppressesControls=false
+        }
+    }
+    func freeze(_ value: Bool) {
+        canvas.isUserInteractionEnabled = !value
+        if value { controlRelease?.cancel(); suppressesControls=false }
+    }
 }
 
 struct PencilSurface: UIViewRepresentable {
@@ -56,6 +69,8 @@ struct PencilSurface: UIViewRepresentable {
         @available(iOS 17.5, *)
         func pencilInteraction(_ interaction: UIPencilInteraction, didReceiveTap tap: UIPencilInteraction.Tap) { handleDoubleTap() }
         func canvasViewDrawingDidChange(_ canvasView: PKCanvasView) { controller.revision += 1; controller.onChange?(canvasView.drawing) }
+        func canvasViewDidBeginUsingTool(_ canvasView: PKCanvasView) { controller.beginUsingTool() }
+        func canvasViewDidEndUsingTool(_ canvasView: PKCanvasView) { controller.endUsingTool() }
     }
 }
 

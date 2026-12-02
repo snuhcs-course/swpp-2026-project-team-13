@@ -47,6 +47,9 @@ class FlowTests(TestCase):
     def setUp(self):
         self.client = APIClient()
         self.client.credentials(HTTP_AUTHORIZATION="Bearer " + self.token)
+        from .ai_consent import VERSION
+        response = self.client.post("/api/v1/me/ai-consent/", {"version":VERSION,"accepted":True}, format="json")
+        self.assertEqual(response.status_code, 200, response.data)
 
     def post(self, path, data=None, key=None, **kwargs):
         options = {"HTTP_IDEMPOTENCY_KEY": key or str(uuid.uuid4())}

@@ -286,6 +286,7 @@ struct TutorialCoachCard: View {
     @State private var page = 0
     @Environment(\.tutorialScope) private var scope
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.writingExampleLayout) private var writingLayout
     private var steps: [TutorialStep] { TutorialKind.writingSteps(mode: mode) }
     init(mode: StudyMode, anchors: [TutorialTarget: Anchor<CGRect>], initialPage: Int, done: @escaping () -> Void) {
         self.mode = mode; self.anchors = anchors; self.done = done
@@ -309,6 +310,10 @@ struct TutorialCoachCard: View {
                     let hole = holes[i]
                     RoundedRectangle(cornerRadius: 12).stroke(.white, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
                         .frame(width: hole.width, height: hole.height).position(x: hole.midX, y: hole.midY).allowsHitTesting(false)
+                }
+                if page == 4, let writingLayout, let anchor=anchors[.notation] {
+                    PencilWritingExample(sheetFrame:proxy[anchor],layout:writingLayout)
+                        .allowsHitTesting(false).accessibilityHidden(true)
                 }
                 if layout.isResolved {
                     TutorialCoachCard(page: page, count: steps.count, title: step?.title ?? "시험 모드",

@@ -3,7 +3,6 @@ import SwiftUI
 // The landing screen. Four piano keys replace the old sidebar; history, settings and the profile sit in the top bar.
 struct MainHomeView: View {
     @ObservedObject var model: AppModel
-    @State private var showingProfile = false
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private struct Entry: Identifiable {
@@ -55,12 +54,11 @@ struct MainHomeView: View {
             if offline { statusChip("연결 안 됨", color: .orange) }
             else if model.demo && model.connected { statusChip("로컬 데모", color: SolfegeTheme.green) }
             barButton("연습 기록", icon: "clock.arrow.circlepath", id: "home-history") { model.navigate(.history) }
-            barButton("설정", icon: "slider.horizontal.3", id: "home-settings") { model.navigate(.settings) }
+            barButton("설정", icon: "gearshape", id: "home-settings") { model.navigate(.settings) }
             if let profile = model.profile {
-                Button { showingProfile = true } label: { Avatar(name: profile.displayName, size: 32, fill: .white).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                Button { model.navigate(.profile) } label: { Avatar(name: profile.displayName, size: 32, fill: .white).frame(width: 44, height: 44).contentShape(Rectangle()) }
                     .buttonStyle(.plain).disabled(locked)
                     .accessibilityLabel("내 프로필").accessibilityIdentifier("home-profile")
-                    .popover(isPresented: $showingProfile, arrowEdge: .top) { profilePanel(profile).presentationBackground(.white).presentationCompactAdaptation(.popover) }
             }
         }
     }
@@ -74,25 +72,6 @@ struct MainHomeView: View {
         Button(action: action) { Image(systemName: icon).font(.system(size: 19)).foregroundStyle(SolfegeTheme.softInk).frame(width: 44, height: 44).contentShape(Rectangle()) }
             .buttonStyle(.plain).disabled(locked).accessibilityLabel(title).accessibilityIdentifier(id)
     }
-    private func profilePanel(_ profile: UserProfile) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 14) {
-                Avatar(name: profile.displayName, size: 56, fill: SolfegeTheme.soft)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(profile.displayName).font(.system(size: 20, weight: .bold)).foregroundStyle(SolfegeTheme.ink).lineLimit(2)
-                    if let username = profile.username {
-                        Text(username).font(.system(size: 14)).foregroundStyle(SolfegeTheme.muted).lineLimit(1).truncationMode(.middle)
-                            .accessibilityLabel("아이디 \(username)").accessibilityIdentifier("home-profile-username")
-                    }
-                }
-            }
-            Button { showingProfile = false; model.navigate(.settings) } label: {
-                Text("프로필과 계정 설정").font(.system(size: 15, weight: .bold)).foregroundStyle(SolfegeTheme.deepViolet)
-                    .frame(maxWidth: .infinity).frame(height: 48).background(SolfegeTheme.soft, in: RoundedRectangle(cornerRadius: 12))
-            }.buttonStyle(.plain).accessibilityIdentifier("home-profile-settings")
-        }.padding(20).frame(width: 320)
-    }
-
     private var headline: some View {
         let greeting = VStack(alignment: .leading, spacing: 6) {
             Text(model.profile.map { "\($0.displayName)님, 안녕하세요" } ?? "안녕하세요").font(.system(size: 16, weight: .medium)).foregroundStyle(SolfegeTheme.deepViolet).lineLimit(1)
@@ -106,7 +85,7 @@ struct MainHomeView: View {
     }
     @ViewBuilder private var notice: some View {
         if offline {
-            noticeCard(title: "학습 공간에 연결해 주세요", detail: "설정에서 로컬 데모를 시작하거나 서버를 연결할 수 있어요.", action: "연결 설정 열기", id: "home-open-settings") { model.navigate(.settings) }
+            noticeCard(title: "학습 공간에 연결해 주세요", detail: "인터넷 연결을 확인한 뒤 다시 시도해 주세요.", action: "설정 열기", id: "home-open-settings") { model.navigate(.settings) }
         } else if let record = resumable {
             noticeCard(title: "풀던 문제 이어서 하기", detail: record.attempt.question.title, action: "계속하기", id: "home-resume") { Task { await model.open(record) } }
         }

@@ -38,6 +38,9 @@ class UserProfile(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
     display_name = models.CharField(max_length=80, default="학습자")
     created_via = models.CharField(max_length=10, choices=[("admin", "admin"), ("signup", "signup")], default="admin")
+    ai_consent_version = models.CharField(max_length=80, blank=True)
+    ai_consented_at = models.DateTimeField(null=True, blank=True)
+    age_confirmed_at = models.DateTimeField(null=True, blank=True)
 
 class Question(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -171,6 +174,7 @@ class GradingJob(models.Model):
     provider_request_id = models.CharField(max_length=200, blank=True)
     raw_response = models.JSONField(default=dict)
     coaching = models.JSONField(default=dict)
+    consent_snapshot = models.JSONField(default=dict)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
     started_at = models.DateTimeField(null=True)
@@ -238,3 +242,16 @@ class RhythmPlay(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["user", "client_play_id"], name="rhythm_play_client_unique")]
+
+
+class SupportMessage(models.Model):
+    """Private support inbox; anonymous reports carry no account identity."""
+    id = models.UUIDField(primary_key=True, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True)
+    title = models.CharField(max_length=120)
+    body = models.TextField(max_length=4000)
+    resolved = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]

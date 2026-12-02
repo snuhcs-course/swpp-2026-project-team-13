@@ -1,4 +1,4 @@
-// Team server A behind the school HTTPS proxy (deploy/README.md).
-// $() prevents the double slash from being treated as a comment.
-API_BASE_URL = https:/$()/team13.swpp-2026-a.snu.ac.kr
+// $() preserves the double slash in an xcconfig value.
+API_BASE_URL = https:/$()/team13.swpp-2026-a.snu.ac.kr/api/v1/
+SORI_DEVELOPMENT_TOOLS = NO
 ENABLE_USER_SCRIPT_SANDBOXING = NO

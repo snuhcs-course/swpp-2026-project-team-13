@@ -21,11 +21,17 @@ RUNTIME = {
     'me.json', 'attempt-ready.json', 'answer-upload.json',
     'grading-queued.json', 'grading-processing.json', 'grading-completed.json',
     'grading-failed.json', 'grading-needs-review.json',
+    'service-information.json', 'content-attribution-v1.txt',
+    'privacy-policy-ko-v1.txt', 'terms-of-use-ko-v1.txt',
 }
 
 def allowed_files(resources=RESOURCES):
     index = json.loads((resources/'small-demo-index.json').read_text(encoding='utf-8'))
     names = RUNTIME | set(index['required_files']) | {'small-demo-index.json'}
+    pack = resources/'installed-minigames-v1.json'
+    if pack.exists():
+        installed = json.loads(pack.read_text(encoding='utf-8'))
+        names |= {pack.name} | {entry['file'] for entry in installed['assets'].values()}
     if any(Path(name).name != name or name in ('.','..') for name in names):
         raise ValueError('Bundle policy only accepts resource basenames')
     return names

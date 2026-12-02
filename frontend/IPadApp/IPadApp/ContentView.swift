@@ -4,6 +4,9 @@ import AVFoundation
 struct ContentView: View {
     @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var phase
+    @State private var confirmingAttemptExit = false
+    @State private var exitTarget: AppModel.Screen = .main
+    @State private var exitWasPlaying = false
     var body: some View {
         // A ZStack, not a Group: the modifiers below must run once, not once per branch.
         ZStack {
@@ -13,7 +16,9 @@ struct ContentView: View {
         }
         .tint(SolfegeTheme.violet).preferredColorScheme(.light)
         .environment(\.tutorialScope, model.rhythmConnection?.scope)
+        .environment(\.writingExampleLayout, model.session?.attempt.question.sheetLayout)
         .task { await model.connect() }
+        .sheet(isPresented:$model.showingAIConsent,onDismiss:model.cancelAIConsent) { AISharingConsentView(model:model) }
         .alert("확인이 필요해요", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) { Button("확인") { model.error = nil } } message: { Text(model.error ?? "") }
         .confirmationDialog("서버 로그아웃을 확인하지 못했어요", isPresented: $model.logoutNeedsConfirmation, titleVisibility: .visible) {
             Button("서버 로그아웃 재시도") { Task { await model.logout() } }
@@ -32,8 +37,8 @@ struct ContentView: View {
         }
     }
     @ViewBuilder private var busyOverlay: some View {
-        if model.busy || (model.authenticating && model.connected) {
-            ZStack { Color.black.opacity(0.12).ignoresSafeArea(); VStack(spacing: 14) { ProgressView(); Text(model.busyText).font(.subheadline) }.padding(28).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20)) }
+        if model.busy || model.checkingAIConsent || (model.authenticating && model.connected) {
+            LoadingStatusOverlay(message:model.checkingAIConsent ? "AI 채점 안내를 확인하는 중" : model.busyText)
         }
     }
     private var mainInterface: some View {
@@ -52,6 +57,7 @@ struct ContentView: View {
                 case .exam: ExamView(model: model, drawing: model.drawing, player: model.player)
                 case .result: ResultView(model: model)
                 case .history: HistoryView(model: model)
+                case .profile: AccountProfileView(model:model)
                 case .settings: SettingsView(model: model)
                 case .minigames: DrillStairsView(connection:model.rhythmConnection,back:{ model.navigate(.main) }).id(model.rhythmConnection?.identity ?? "disconnected")
                 case .classical: ClassicalExamLibraryView(model:model)
@@ -75,7 +81,7 @@ struct ContentView: View {
             // Both result views own their header. A second navigation bar creates
             // another Home button and leaves an empty toolbar above the content.
             // A selected composer shows the shared question bank, which has its own header too.
-            .toolbar([.main,.home,.practiceLevels,.practiceQuestions,.recommendingExam,.examSelection,.levelTest,.minigames,.result].contains(model.screen) || (model.screen == .classical && model.selectedComposer != nil) ? .hidden : .automatic, for: .navigationBar)
+            .toolbar([.main,.home,.practiceLevels,.practiceQuestions,.recommendingExam,.examSelection,.levelTest,.minigames,.result,.history,.profile,.settings].contains(model.screen) || (model.screen == .classical && model.selectedComposer != nil) ? .hidden : .automatic, for: .navigationBar)
             .toolbarBackground(SolfegeTheme.background, for: .navigationBar)
             .overlay { if model.screen != .recommendingExam { busyOverlay } }
         }
@@ -83,6 +89,16 @@ struct ContentView: View {
         .writingTutorial(isPresented: model.writingTutorialOpen,
                          mode: model.session?.attempt.studyMode ?? model.selectedMode, rootHost: true) {
             model.closeWritingTutorial()
+        }
+        .alert(model.session?.attempt.studyMode == .practice ? "연습을 저장하고 나갈까요?" : "시험 화면에서 나갈까요?",isPresented:$confirmingAttemptExit) {
+            Button(model.session?.attempt.studyMode == .practice ? "계속 풀기" : "계속 응시",role:.cancel) {
+                if exitWasPlaying && model.session?.attempt.studyMode == .practice { model.player.resume() }
+            }
+            Button(model.session?.attempt.studyMode == .practice ? "저장하고 나가기" : "나가기") {
+                if !model.leaveWritingScreen(to:exitTarget), exitWasPlaying { model.player.resume() }
+            }
+        } message: {
+            Text(model.session?.attempt.studyMode == .practice ? "필기와 진행 상황을 저장해요. Practice에서 이어서 풀 수 있어요." : "선택한 시험은 유지돼요. Exam에 다시 들어오면 같은 시험으로 돌아와요.")
         }
     }
     // A level-test stage keeps the level test's name on the intro and writing screens.
@@ -104,7 +120,13 @@ struct ContentView: View {
         }
     }
     private func back(_ title: String, to screen: AppModel.Screen) -> some View {
-        Button { model.navigate(screen) } label: { HStack(spacing: 4) { Image(systemName:"chevron.left"); Text(title) } }
-            .disabled(model.writingTutorialOpen)
+        Button {
+            if model.screen == .exam, model.session?.attempt.status == "in_progress" {
+                exitTarget=screen; exitWasPlaying=model.player.isPlaying
+                if model.session?.attempt.studyMode == .practice { model.player.pause() }
+                confirmingAttemptExit=true
+            } else { model.navigate(screen) }
+        } label: { HStack(spacing: 4) { Image(systemName:"chevron.left"); Text(model.screen == .exam ? "나가기" : title) } }
+            .disabled(model.writingTutorialOpen || model.busy || model.drawing.suppressesControls)
     }
 }

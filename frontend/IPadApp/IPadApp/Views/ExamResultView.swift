@@ -84,7 +84,7 @@ struct ExamResultView: View {
         ZStack {
             Text("시험 결과").font(.system(size:22,weight:.bold)).foregroundStyle(SolfegeTheme.ink)
             HStack {
-                Button { stop(release:true); model.navigate(.main) } label: { Label("홈",systemImage:"chevron.left") }
+                Button { stop(release:true); model.navigate(model.resultLibraryScreen) } label: { Label(model.resultFromHistory ? "연습 기록" : "홈",systemImage:"chevron.left") }
                     .accessibilityIdentifier("result-leave")
                 Spacer()
                 if model.demo { DemoBadge() }
@@ -179,7 +179,7 @@ struct ExamResultView: View {
                 Text("결과를 불러오지 못했어요").font(.headline)
                 Button("다시 불러오기") { Task { await model.refreshResult() } }.buttonStyle(.bordered)
             }
-            nextAction.padding(.top,12)
+            if !model.resultFromHistory { nextAction.padding(.top,12) }
         }.padding(24).foregroundStyle(SolfegeTheme.ink)
             .frame(maxWidth:.infinity,alignment:.leading)
             .background(SolfegeTheme.soft,in:RoundedRectangle(cornerRadius:18))

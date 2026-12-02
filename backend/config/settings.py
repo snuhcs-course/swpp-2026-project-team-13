@@ -122,6 +122,7 @@ AI_PROMPT_VERSION = "sori-exam-feedback-4-refnotes-1"
 AI_TIMEOUT_SECONDS = int(os.getenv("AI_TIMEOUT_SECONDS", "240"))
 AI_MAX_OUTPUT_TOKENS = int(os.getenv("AI_MAX_OUTPUT_TOKENS", "16000"))
 AI_FEEDBACK_RATINGS_ENABLED = os.getenv("AI_FEEDBACK_RATINGS_ENABLED", "true").lower() == "true"
+AI_ENFORCE_CONSENT = os.getenv("AI_ENFORCE_CONSENT", "true").lower() == "true"
 AI_MAX_JOBS_PER_ATTEMPT = int(os.getenv("AI_MAX_JOBS_PER_ATTEMPT", "3"))
 AI_MAX_JOBS_PER_USER_PER_DAY = limit_setting("AI_MAX_JOBS_PER_USER_PER_DAY")
 AI_MAX_JOBS_PER_DAY = limit_setting("AI_MAX_JOBS_PER_DAY")
@@ -150,3 +151,4 @@ LOGGING = {
     "handlers": {"console": {"class": "logging.StreamHandler"}},
     "loggers": {"solfege": {"handlers": ["console"], "level": "INFO", "propagate": False}},
 }
+POLICY_ROOT = BASE_DIR / 'policies'

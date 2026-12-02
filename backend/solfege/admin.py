@@ -4,7 +4,19 @@ from django.contrib.auth.admin import UserAdmin
 from django.contrib.auth.forms import AdminUserCreationForm, UserChangeForm
 from django.core.exceptions import ValidationError
 from .models import UserProfile, Question, QuestionVersion, Attempt, Answer, GradingJob, usernames_differing_by_case
-from .models import AIFeedbackRating
+from .models import AIFeedbackRating, SupportMessage
+
+
+@admin.register(SupportMessage)
+class SupportMessageAdmin(admin.ModelAdmin):
+    list_display = ("title", "user", "resolved", "created_at")
+    list_filter = ("resolved",)
+    search_fields = ("title", "body", "user__username")
+    readonly_fields = ("id", "user", "title", "body", "created_at")
+    list_select_related = ("user",)
+
+    def has_add_permission(self, request):
+        return False
 
 
 @admin.register(AIFeedbackRating)

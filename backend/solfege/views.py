@@ -49,7 +49,9 @@ def result_location(request, attempt):
 def new_job(attempt, answer):
     if attempt.mode != "exam":
         raise ContractError("AI_GRADING_NOT_AVAILABLE", "Practice는 자기채점으로 진행합니다.", 409)
-    job = GradingJob.objects.create(attempt=attempt, answer=answer, grading_version=attempt.grading_version, model=settings.OPENROUTER_MODEL, reasoning_effort=settings.OPENROUTER_REASONING_EFFORT, prompt_version=settings.AI_PROMPT_VERSION, timeout_seconds=settings.AI_TIMEOUT_SECONDS, max_output_tokens=settings.AI_MAX_OUTPUT_TOKENS, prompt_text=(settings.BASE_DIR / "solfege" / "grading-prompt-v3.txt").read_text(encoding="utf-8") + "\n" + (settings.BASE_DIR / "solfege" / "notation-rules-v2.txt").read_text(encoding="utf-8"))
+    from .ai_consent import snapshot
+    consent = snapshot(attempt.user)
+    job = GradingJob.objects.create(attempt=attempt, answer=answer, consent_snapshot=consent, grading_version=attempt.grading_version, model=settings.OPENROUTER_MODEL, reasoning_effort=settings.OPENROUTER_REASONING_EFFORT, prompt_version=settings.AI_PROMPT_VERSION, timeout_seconds=settings.AI_TIMEOUT_SECONDS, max_output_tokens=settings.AI_MAX_OUTPUT_TOKENS, prompt_text=(settings.BASE_DIR / "solfege" / "grading-prompt-v3.txt").read_text(encoding="utf-8") + "\n" + (settings.BASE_DIR / "solfege" / "notation-rules-v2.txt").read_text(encoding="utf-8"))
     attempt.current_job = job
     if job.grading_version == "ai-melodic-v3":
         job.prompt_text += "\n위치 규칙(v3): note_index/end_note_index는 반드시 정답 MusicXML의 해당 마디 안 note 요소 순서입니다(쉼표 포함, 1부터, 타이로 연결된 기보 음도 각각 셈). 학생 필기의 순서가 아닙니다. 대응 불명확·추가 음은 null로 두세요. 임의 좌표·순서를 만들지 마세요."

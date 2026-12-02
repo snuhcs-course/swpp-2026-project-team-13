@@ -29,7 +29,7 @@ struct APIClient {
               ["http", "https"].contains(baseURL.scheme?.lowercased() ?? "") else {
             throw APIError.missingBaseURL
         }
-        let url = baseURL.appendingPathComponent("api/health/")
+        guard let url = URL(string:"/api/health/",relativeTo:baseURL)?.absoluteURL else { throw APIError.missingBaseURL }
         var request = URLRequest(url: url)
         request.timeoutInterval = 10
         request.setValue("application/json", forHTTPHeaderField: "Accept")

@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import exception_handler as default_handler
 from .client_ip import from_trusted_proxy
 
-BOUNDED_BODY_PATHS = {"/api/v1/auth/login/", "/api/v1/auth/signup/", "/api/v1/auth/username-check/"}
+BOUNDED_BODY_PATHS = {"/api/v1/auth/login/", "/api/v1/auth/signup/", "/api/v1/auth/username-check/", "/api/v1/support/messages/"}
 
 class ContractError(APIException):
     def __init__(self, code, message, status=400, fields=None, retry_after_ms=None):
@@ -82,6 +82,7 @@ class ProxyPathMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
     def __call__(self, request):
-        if from_trusted_proxy(request) and not request.path.startswith(("/api/", "/assets/")):
+        public_policy = request.path in ("/legal/privacy/", "/legal/terms/")
+        if from_trusted_proxy(request) and not public_policy and not request.path.startswith(("/api/", "/assets/")):
             return JsonResponse(envelope(request, "RESOURCE_NOT_FOUND", "리소스를 찾을 수 없습니다."), status=404)
         return self.get_response(request)

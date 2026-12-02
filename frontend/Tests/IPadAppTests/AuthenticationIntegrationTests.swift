@@ -43,6 +43,9 @@ final class AuthenticationAppProtocol: URLProtocol {
                     request.respond(self.loginStatus, data: self.failure(self.loginStatus == 429 ? "RATE_LIMITED" : "INVALID_CREDENTIALS", retry: self.loginStatus == 429 ? 1000 : nil))
                 }
             } else if path.contains("auth/logout") { request.respond(204, json: false) }
+            else if path.contains("/me/ai-consent") {
+                request.respond(200,data:try! ContractJSON.encoder().encode(AIConsentState(version:AIConsentState.currentVersion,accepted:true,acceptedAt:Date())))
+            }
             else if path.contains("/me") { request.respond(200, data: try! ContractJSON.encoder().encode(self.activeUser)) }
             else if path.contains("/questions") {
                 request.respond(self.rejectedQuestions ? 401 : 200, data: self.rejectedQuestions ? self.failure("AUTHENTICATION_REQUIRED") : try! Bundled.data("questions", ext: "json"))
@@ -301,11 +304,29 @@ final class AuthenticationAppProtocol: URLProtocol {
     func testFailedRecommendationReturnsHomeWithTheServerMessage() async throws {
         let fixture = try AuthenticationFixture(); defer { fixture.cleanup() }
         let model = fixture.model(); await model.connect()
+        XCTAssertTrue(model.connected, model.error ?? "The fixture must connect before opening Exam")
+        var requestedRoutes: [String] = []
         fixture.held = { request in
-            guard request.request.url!.path.hasSuffix("questions/recommended/") else { return false }
+            // URL.path may strip its trailing slash. Match normalized routes,
+            // not a slash suffix that Foundation does not promise to preserve.
+            let route = request.request.url!.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            requestedRoutes.append(route)
+            if route == "api/v1/me/ai-consent" {
+                let accepted=AIConsentState(version:AIConsentState.currentVersion,accepted:true,acceptedAt:Date())
+                request.respond(200,data:try! ContractJSON.encoder().encode(accepted)); return true
+            }
+            if route == "api/v1/exam/level-test" {
+                request.respond(200,data:try! ContractJSON.encoder().encode(LevelTestState.notApplicable)); return true
+            }
+            guard route == "api/v1/exam/recommendations" else {
+                XCTFail("Unexpected Exam-entry request: \(request.request.httpMethod ?? "GET") \(route)")
+                request.respond(500, data: fixture.failure("UNEXPECTED_TEST_ROUTE")); return true
+            }
             request.respond(404, data: fixture.failure("RECOMMENDATION_UNAVAILABLE")); return true
         }
         await model.startRecommendedExam()
+        XCTAssertEqual(requestedRoutes, ["api/v1/me/ai-consent", "api/v1/exam/level-test", "api/v1/exam/recommendations"],
+                       "The failure must come from recommendation after consent and level-test checks")
         XCTAssertEqual(model.screen, .main); XCTAssertNotNil(model.error); XCTAssertFalse(model.busy)
     }
 

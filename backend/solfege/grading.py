@@ -31,7 +31,11 @@ def execute_job(job):
     deadline = time.monotonic() + job.timeout_seconds
     updates = {"updated_at": timezone.now()}
     try:
-        if not settings.OPENROUTER_API_KEY:
+        from .ai_consent import VERSION
+        consent = job.consent_snapshot
+        if settings.AI_ENFORCE_CONSENT and not (isinstance(consent, dict) and consent.get("accepted") is True and consent.get("version") == VERSION and consent.get("accepted_at") and consent.get("user_id") == str(job.attempt.user_id)):
+            updates.update(status="failed", failure={"code":"AI_CONSENT_REQUIRED", "message":"AI 답안 전송 동의가 필요합니다. 안내 확인 후 같은 답안으로 다시 시도해 주세요.", "retryable":True})
+        elif not settings.OPENROUTER_API_KEY:
             updates.update(status="failed", failure={"code": "ENGINE_UNAVAILABLE", "message": "서버의 OpenRouter API 키가 설정되지 않았습니다.", "retryable": True})
         else:
             with job.answer.image.open("rb") as source:

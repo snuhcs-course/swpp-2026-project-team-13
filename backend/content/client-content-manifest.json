@@ -4905,6 +4905,11 @@
       "sha256": "6af23dae3055d5cabc033d45ebada1fd2242d92cb869121d690931789d3bc300",
       "size_bytes": 12307,
       "content_type": "application/json"
+    },
+    "rhythm-puzzle-installed-v1.json": {
+      "sha256": "56c1f94bc0f0c6bbc7564389b115086d786f66738af61846c414081745e68a98",
+      "size_bytes": 385278,
+      "content_type": "application/json"
     }
   },
   "files": {
@@ -10792,6 +10797,12 @@
       "path": "classical-difficulty-v1.json",
       "sha256": "6af23dae3055d5cabc033d45ebada1fd2242d92cb869121d690931789d3bc300",
       "size_bytes": 12307,
+      "content_type": "application/json"
+    },
+    "56c1f94bc0f0c6bbc7564389b115086d786f66738af61846c414081745e68a98": {
+      "path": "rhythm-puzzle-installed-v1.json",
+      "sha256": "56c1f94bc0f0c6bbc7564389b115086d786f66738af61846c414081745e68a98",
+      "size_bytes": 385278,
       "content_type": "application/json"
     }
   }

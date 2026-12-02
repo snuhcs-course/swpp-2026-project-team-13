@@ -18,7 +18,7 @@ import XCTest
     var signupCalls = 0
     var loginCalls = 0
     var availabilityCalls = 0
-    var signupBody: [String: String]?
+    var signupBody: [String: Any]?
     var lastAuthorization: String?
     var held: ((AuthenticationAppProtocol) -> Bool)?
 
@@ -41,7 +41,7 @@ import XCTest
                 request.respond(self.usernameCheck.status, data: Data(self.usernameCheck.body.utf8))
             } else if path.contains("auth/signup") {
                 self.signupCalls += 1
-                self.signupBody = Self.jsonBody(request.request)
+                self.signupBody = Self.objectBody(request.request)
                 self.lastAuthorization = request.request.value(forHTTPHeaderField: "Authorization")
                 if self.held?(request) == true { return }
                 if self.dropConnection {
@@ -61,11 +61,14 @@ import XCTest
         }
     }
     private static func jsonBody(_ request: URLRequest) -> [String: String]? {
-        guard let stream = request.httpBodyStream else { return request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] } }
+        objectBody(request) as? [String:String]
+    }
+    private static func objectBody(_ request: URLRequest) -> [String: Any]? {
+        guard let stream = request.httpBodyStream else { return request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } }
         stream.open(); defer { stream.close() }
         var data = Data(); var buffer = [UInt8](repeating: 0, count: 4096)
         while stream.hasBytesAvailable { let count = stream.read(&buffer, maxLength: buffer.count); if count <= 0 { break }; data.append(buffer, count: count) }
-        return try? JSONSerialization.jsonObject(with: data) as? [String: String]
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     }
     var success: Data { try! ContractJSON.encoder().encode(LoginResponse(accessToken: "signup-token", tokenType: "Bearer", user: user)) }
     func failure(_ code: String, fields: [FieldError] = [], retry: Int? = nil) -> Data {
@@ -84,7 +87,7 @@ import XCTest
 
 @MainActor final class SignupIntegrationTests: XCTestCase {
     private func signup(_ model: AppModel, username: String = "student01") async {
-        await model.signup(username: username, displayName: "청음 연습생", password: "quiet-lantern-48")
+        await model.signup(username: username, displayName: "청음 연습생", password: "quiet-lantern-48",ageConfirmed:true)
     }
 
     func testSuccessStoresTokenLinksLocalRecordsAndSurvivesRelaunch() async throws {
@@ -422,7 +425,10 @@ import XCTest
         let fixture = SignupFixture(); defer { fixture.cleanup() }
         let model = fixture.model(); model.openSignup()
         await signup(model)
-        XCTAssertEqual(fixture.signupBody, ["username": "student01", "display_name": "청음 연습생", "password": "quiet-lantern-48"])
+        XCTAssertEqual(fixture.signupBody?["username"] as? String,"student01")
+        XCTAssertEqual(fixture.signupBody?["display_name"] as? String,"청음 연습생")
+        XCTAssertEqual(fixture.signupBody?["password"] as? String,"quiet-lantern-48")
+        XCTAssertEqual(fixture.signupBody?["age_over_14"] as? Bool,true)
         XCTAssertTrue(model.connected); XCTAssertNil(model.error); XCTAssertEqual(model.screen, .main)
     }
 
@@ -432,26 +438,29 @@ import XCTest
         let saved = (defaults.object(forKey: "sori.accountUsed"), defaults.object(forKey: "sori.server"))
         defer { defaults.set(saved.0, forKey: "sori.accountUsed"); defaults.set(saved.1, forKey: "sori.server") }
         defaults.removeObject(forKey: "sori.accountUsed"); defaults.set(fixture.base, forKey: "sori.server")
-        XCTAssertTrue(AppModel().showingSignup)
+        XCTAssertTrue(AppModel(developmentTools:true).showingSignup)
         // A build older than the flag still has its token and must not look like a first visit.
         try TokenVault.save("older-build-token", server: fixture.base)
-        XCTAssertFalse(AppModel().showingSignup)
+        XCTAssertFalse(AppModel(developmentTools:true).showingSignup)
         try TokenVault.delete(server: fixture.base)
         let model = fixture.model(); model.openSignup()
         await signup(model)
         XCTAssertFalse(model.showingSignup)
         try TokenVault.delete(server: fixture.base)
-        XCTAssertFalse(AppModel().showingSignup)
+        XCTAssertFalse(AppModel(developmentTools:true).showingSignup)
     }
 
-    func testFreshInstallWithAConfiguredServerStartsOutsideTheDemo() throws {
+    func testDistributionIgnoresAnEarlierSavedDemoChoice() throws {
         let defaults = UserDefaults.standard
-        let saved = defaults.object(forKey: "sori.demo")
-        defer { defaults.set(saved, forKey: "sori.demo") }
+        let saved = (defaults.object(forKey:"sori.demo"),defaults.object(forKey:"sori.server"))
+        defer { defaults.set(saved.0,forKey:"sori.demo"); defaults.set(saved.1,forKey:"sori.server") }
         defaults.removeObject(forKey: "sori.demo")
-        XCTAssertFalse(AppModel().demo)
+        XCTAssertFalse(AppModel(developmentTools:false).demo)
         defaults.set(true, forKey: "sori.demo")
-        XCTAssertTrue(AppModel().demo, "an existing choice is kept")
+        defaults.set("http://localhost:8000/api/v1/",forKey:"sori.server")
+        let installed=AppModel(developmentTools:false)
+        XCTAssertFalse(installed.demo,"Distribution always uses the online service")
+        XCTAssertEqual(installed.server,DeploymentConfiguration.productionAPI)
     }
 
     func testLongAdminDisplayNameIsAccepted() async throws {

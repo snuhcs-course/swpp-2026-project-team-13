@@ -13,7 +13,7 @@ struct MelodyRunView: View {
     private let daily: DailyGameContext?
     private let stage: DrillStageContext?
     init(connection: RhythmConnection? = nil, daily: DailyGameContext? = nil, stage: DrillStageContext? = nil, preparedGame: MelodyRunModel? = nil) {
-        _game = StateObject(wrappedValue:preparedGame ?? MelodyRunModel(connection:connection,stageMode:true)); self.daily = daily; self.stage = stage
+        _game = StateObject(wrappedValue:preparedGame ?? MelodyRunModel(connection:connection,stageMode:true,installedContent:daily == nil)); self.daily = daily; self.stage = stage
     }
     var body: some View {
         VStack(spacing:16) {

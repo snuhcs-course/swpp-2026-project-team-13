@@ -166,6 +166,8 @@ class PracticeFlowTests(TestCase):
         self.assertEqual(SelfAssessmentRevision.objects.count(), 1)
 
     def test_exam_and_legacy_requests_still_enqueue_ai(self):
+        from .ai_consent import VERSION
+        self.assertEqual(self.client.post('/api/v1/me/ai-consent/',{'version':VERSION,'accepted':True},format='json').status_code,200)
         for mode in ("exam", None):
             attempt, path, _, response = self.submit(mode)
             self.assertEqual(attempt["mode"], "exam")
@@ -190,6 +192,8 @@ class PracticeFlowTests(TestCase):
         self.assertEqual(Attempt.objects.get(id=attempt["id"]).feature_analysis_id, original)
 
     def test_exam_worker_persists_xml_evidence_with_the_pinned_analysis(self):
+        from .ai_consent import VERSION
+        self.assertEqual(self.client.post('/api/v1/me/ai-consent/',{'version':VERSION,'accepted':True},format='json').status_code,200)
         attempt, _, _, response = self.submit("exam")
         self.assertEqual(response.status_code, 202)
         job = claim_job()

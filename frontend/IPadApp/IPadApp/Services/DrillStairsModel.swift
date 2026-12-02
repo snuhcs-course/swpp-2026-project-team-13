@@ -20,11 +20,13 @@ final class DrillStairsStore {
 }
 
 extension DrillStageCourse {
-    // The stairs' current course: from the server when signed in, the bundled sample in the local demo.
-    // Daily Training reads it too, to keep the stairs' questions out of its sets.
+    // The stairs' current course: the installed fixed course when the app carries one, otherwise
+    // from the server when signed in, and the bundled sample in the local demo.
+    // Daily Training reads it too, so the questions it leaves out are exactly the ones the stairs play.
     @MainActor static func current(connection: RhythmConnection?) async throws -> DrillStageCourse {
         let data: Data
-        if let connection, !connection.demo { data = try await TrainingContentProvider(connection:connection).data("drill-stage-sets-v3.json") }
+        if InstalledMinigames.available, connection?.demo != true { data = try InstalledMinigames.data("drill-stage-sets-v3.json") }
+        else if let connection, !connection.demo { data = try await TrainingContentProvider(connection:connection).data("drill-stage-sets-v3.json") }
         else { data = try DemoContent.data("drill-stage-sets-v3") }
         let value = try ContractJSON.decoder().decode(DrillStageCourse.self,from:data)
         try value.validate(); return value

@@ -91,12 +91,15 @@ final class DelayedAuthProtocol: URLProtocol {
             XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
             XCTAssertNil(request.value(forHTTPHeaderField: "Idempotency-Key"))
             XCTAssertEqual(request.value(forHTTPHeaderField: "Content-Type"), "application/json")
-            let fields = try JSONSerialization.jsonObject(with: requestBody(request)) as? [String: String]
-            XCTAssertEqual(fields, ["username": "student01", "display_name": " 청음 ", "password": " password \n"])
+            let fields = try JSONSerialization.jsonObject(with: requestBody(request)) as? [String: Any]
+            XCTAssertEqual(fields?["username"] as? String,"student01")
+            XCTAssertEqual(fields?["display_name"] as? String," 청음 ")
+            XCTAssertEqual(fields?["password"] as? String," password \n")
+            XCTAssertEqual(fields?["age_over_14"] as? Bool,true)
             return (201, "application/json", data)
         }
         defer { StubProtocol.handler = nil }
-        let actual = try await api.signup(username: "student01", displayName: " 청음 ", password: " password \n")
+        let actual = try await api.signup(username: "student01", displayName: " 청음 ", password: " password \n",ageConfirmed:true)
         XCTAssertEqual(actual.accessToken, "opaque-token"); XCTAssertEqual(actual.user, user)
     }
     func testSignupNeverAutomaticallyRetriesAnyFailure() async throws {

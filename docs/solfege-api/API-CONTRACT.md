@@ -1,4 +1,15 @@
-# solfège API 계약 v0.15.0
+# solfège API 계약 v0.16.0
+
+## v0.16.0 베타 동의·계정 기록
+
+- 회원가입 요청에 `age_over_14: true`가 필요하다. 누락·false·다른 타입은 400 `AGE_CONFIRMATION_REQUIRED`이며 계정을 만들지 않는다. 날짜·생년월일은 수집하지 않고 확인 시각만 저장한다. 이전 앱은 이 항목을 보내지 않으므로 서버·앱을 함께 업데이트한다.
+- `GET /me/ai-consent/`는 `{version, accepted, accepted_at}`을 반환한다. `POST`는 `{version:"exam-ai-sharing-v1", accepted:true}`만 받으며, 같은 버전 재요청은 최초 동의 시각을 유지한다. 계정별 동의이며 설정의 선택 토글이 아니다.
+- Exam 제출·재채점은 현재 동의가 없으면 409 `AI_CONSENT_REQUIRED`이며 AI job을 만들지 않는다. Practice 자기채점은 동의와 무관하다. 큐에 넣은 job에는 계정·버전·시각을 고정하고 워커도 외부 호출 전에 검증한다. 동의 이전에 생성된 큐 작업은 자동 전송하지 않고 로컬 실패 처리한다.
+- `GET /me/activity/?month=YYYY-MM&page=1`는 해당 계정의 월별 기록(50개/페이지), 월·주별 완료 횟수/연습일, 현재 레이팅을 반환한다. 한국 시간, 월요일 시작 주간, 끝 경계 제외다. Practice는 최초 완료 자기채점, Exam은 현재 완료 job만 집계한다. 수정·재시도로 같은 응시를 중복 집계하지 않는다. Daily Training 로직 자체는 변경하지 않는다.
+- Minigames 고정 스테이지 의존성만 설치 팩으로 제공한다. `rhythm-puzzle-installed-v1`은 서버가 독립적으로 검증하는 새 immutable 카탈로그이며 기존 v1~v4를 교체하지 않는다. Practice·Exam·Daily Training 문제은행은 기존 서버 경로를 유지한다.
+- 로그인 없이 열 수 있는 정책 URL은 `/legal/privacy/`, `/legal/terms/`다(API v1 밖). 승인되지 않은 초안은 503을 반환한다. 운영 세부 정보가 확정되기 전 이를 최종 정책으로 배포하지 않는다.
+
+기록 응답의 `weekly`/`monthly`는 `{exam_count, practice_count, active_days}`이고, 각 `records`에는 응시 `id`, `mode`, `title`, 문제 UUID `question_id`, `status`, `completed`, `activity_at`, `score`, `grading_status`, `rating_delta`, `practice_level`, `difficulty_score`가 들어간다. 루트에는 `month`, `timezone`, `week_start`, `week_end`, `rating`, `latest_rating_delta`, `count`, `has_next`, `page`, `server_time`도 포함된다.
 
 ## v0.15.0 학습 목표 제거
 

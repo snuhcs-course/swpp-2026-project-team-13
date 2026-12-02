@@ -12,6 +12,8 @@
     <key>CFBundleShortVersionString</key><string>$(MARKETING_VERSION)</string>
     <key>CFBundleVersion</key><string>$(CURRENT_PROJECT_VERSION)</string>
     <key>APIBaseURL</key><string>$(API_BASE_URL)</string>
+    <key>DevelopmentToolsEnabled</key><string>$(SORI_DEVELOPMENT_TOOLS)</string>
+    <key>ITSAppUsesNonExemptEncryption</key><false/>
     <!-- Firebase telemetry (Services/Telemetry.swift): screens and HTTP timings are reported by the app itself. -->
     <key>FirebaseAutomaticScreenReportingEnabled</key><false/>
     <key>firebase_performance_instrumentation_enabled</key><false/>

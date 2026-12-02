@@ -3,7 +3,9 @@ from . import views
 from . import rhythm_views
 from . import auth_views
 from . import content_delivery
+from . import ai_consent, activity, support
 urlpatterns = [
+    path("support/messages/", support.messages),
     path("content/manifest/", content_delivery.manifest),
     path("content/assets/<str:digest>/", content_delivery.asset),
     path("drills/rhythm/plays/", rhythm_views.plays),
@@ -13,6 +15,8 @@ urlpatterns = [
     path("auth/login/", auth_views.login),
     path("auth/logout/", auth_views.logout),
     path("me/", views.me),
+    path("me/ai-consent/", ai_consent.consent),
+    path("me/activity/", activity.activity),
     path("questions/", views.questions),
     path("exam/recommendations/", views.exam_recommendations),
     path("exam/level-test/", views.level_test_state),

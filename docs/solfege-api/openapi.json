@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "solfège iPad Exam API",
-    "version": "0.15.0",
-    "description": "solfège iPad practice and exam API. Practice uses immediate measure-level self-assessment without an AI job; Exam retains asynchronous OpenRouter grading and Korean feedback. Attempt snapshots pin the problem, playback plan and Feature v1 analysis. API-CONTRACT.md defines invariants; legacy requests without mode remain Exam. Password login uses one persistent, revocable DRF bearer token per user and shared PostgreSQL login limits. Signup, signup availability and account deletion from API contract v0.8.0 are implemented. Items marked x-status: planned (grading quotas) are defined by contract v0.8.0 and are not implemented yet. From contract v0.8.0, absolute URLs in responses (asset urls, image_url, template_png_url, next/previous, Location) use the public origin that received the request, including behind an HTTPS proxy. A proxy in front of the server may return non-contract error responses (HTML body, no X-Request-ID) when the server is unavailable or the request is blocked; clients treat an undecodable error other than 401 as a server connection problem, do not branch on error.code, and never change authentication state for it. Server 401 responses always use the contract format. Version 0.9.0 adds authenticated, idempotent Rhythm Puzzle drill observations with server-side sounding-time regrading; all authentication and Practice/Exam contracts are retained. Version 0.10.0 makes learning_goal optional at signup: an omitted goal is stored and returned as null until PATCH /me/ sets one, and null means not chosen yet, unlike other. Version 0.11.0 adds POST /auth/username-check/, an advisory public username availability check with its own per-IP limit; signup 409 USERNAME_TAKEN stays authoritative. Version 0.15.0 removes learning goals: UserProfile has no learning_goal, signup rejects it as an unknown field, and PATCH /me/ is gone (405)."
+    "version": "0.16.0",
+    "description": "solfège iPad practice and exam API. Practice uses immediate measure-level self-assessment without an AI job; Exam retains asynchronous OpenRouter grading and Korean feedback. Attempt snapshots pin the problem, playback plan and Feature v1 analysis. API-CONTRACT.md defines invariants; legacy requests without mode remain Exam. Password login uses one persistent, revocable DRF bearer token per user and shared PostgreSQL login limits. Signup, signup availability and account deletion from API contract v0.8.0 are implemented. Items marked x-status: planned (grading quotas) are defined by contract v0.8.0 and are not implemented yet. From contract v0.8.0, absolute URLs in responses (asset urls, image_url, template_png_url, next/previous, Location) use the public origin that received the request, including behind an HTTPS proxy. A proxy in front of the server may return non-contract error responses (HTML body, no X-Request-ID) when the server is unavailable or the request is blocked; clients treat an undecodable error other than 401 as a server connection problem, do not branch on error.code, and never change authentication state for it. Server 401 responses always use the contract format. Version 0.9.0 adds authenticated, idempotent Rhythm Puzzle drill observations with server-side sounding-time regrading; all authentication and Practice/Exam contracts are retained. Version 0.10.0 makes learning_goal optional at signup: an omitted goal is stored and returned as null until PATCH /me/ sets one, and null means not chosen yet, unlike other. Version 0.11.0 adds POST /auth/username-check/, an advisory public username availability check with its own per-IP limit; signup 409 USERNAME_TAKEN stays authoritative. Version 0.15.0 removes learning goals: UserProfile has no learning_goal, signup rejects it as an unknown field, and PATCH /me/ is gone (405). Version 0.16.0 adds explicit age 14+ signup confirmation, account-owned AI sharing consent with a worker-side frozen receipt, and Seoul calendar account activity."
   },
   "servers": [
     {
@@ -2863,6 +2863,134 @@
           }
         }
       }
+    },
+    "/me/ai-consent/": {
+      "get": {
+        "operationId": "getAISharingConsent",
+        "tags": [
+          "Account"
+        ],
+        "summary": "Read the current account AI sharing consent",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIConsentState"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      },
+      "post": {
+        "operationId": "acceptAISharingConsent",
+        "tags": [
+          "Account"
+        ],
+        "summary": "Explicitly accept the current AI sharing notice",
+        "description": "Repeated acceptance preserves the first timestamp for this version. The server binds it to the authenticated user; no user ID is accepted in the body.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AIConsentWrite"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIConsentState"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/me/activity/": {
+      "get": {
+        "operationId": "getAccountActivity",
+        "tags": [
+          "Account"
+        ],
+        "summary": "Monthly records and current-week completion facts",
+        "description": "Account-owned records only, 50/page. Seoul calendar months; current week is Monday inclusive to next Monday exclusive. First completed Practice review or the current completed Exam job counts once per attempt.",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "month",
+            "schema": {
+              "type": "string",
+              "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "in": "query",
+            "name": "page",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountActivity"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "429": {
+            "$ref": "#/components/responses/Error429"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5011,7 +5139,8 @@
         "required": [
           "username",
           "display_name",
-          "password"
+          "password",
+          "age_over_14"
         ],
         "properties": {
           "username": {
@@ -5033,12 +5162,20 @@
             "maxLength": 1024,
             "writeOnly": true,
             "description": "Must pass server password validators. Not normalized. Never persist or log. Unrecoverable if forgotten."
+          },
+          "age_over_14": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Explicit confirmation that the participant is at least 14. Missing or any other value returns AGE_CONFIRMATION_REQUIRED. Birth date is not collected."
           }
         },
         "example": {
           "username": "student01",
           "display_name": "청음 연습생",
-          "password": "example-password"
+          "password": "example-password",
+          "age_over_14": true
         }
       },
       "MeasureError": {
@@ -5312,7 +5449,10 @@
             "minItems": 1,
             "maxItems": 12,
             "uniqueItems": true,
-            "items": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+            "items": {
+              "type": "string",
+              "pattern": "^[a-f0-9]{64}$"
+            }
           },
           "started_at": {
             "type": "string",
@@ -5560,6 +5700,223 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/ContentAsset"
             }
+          }
+        }
+      },
+      "AIConsentState": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "accepted",
+          "accepted_at"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "enum": [
+              "exam-ai-sharing-v1"
+            ]
+          },
+          "accepted": {
+            "type": "boolean"
+          },
+          "accepted_at": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        }
+      },
+      "AIConsentWrite": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "version",
+          "accepted"
+        ],
+        "properties": {
+          "version": {
+            "type": "string",
+            "enum": [
+              "exam-ai-sharing-v1"
+            ]
+          },
+          "accepted": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        }
+      },
+      "ActivityCounts": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "exam_count",
+          "practice_count",
+          "active_days"
+        ],
+        "properties": {
+          "exam_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "practice_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "active_days": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "AccountActivityRecord": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "mode",
+          "title",
+          "question_id",
+          "status",
+          "completed",
+          "activity_at",
+          "score",
+          "grading_status",
+          "rating_delta",
+          "practice_level",
+          "difficulty_score"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "practice",
+              "exam"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "question_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          },
+          "completed": {
+            "type": "boolean"
+          },
+          "activity_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "score": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 100
+          },
+          "grading_status": {
+            "type": "string",
+            "nullable": true
+          },
+          "rating_delta": {
+            "type": "number",
+            "nullable": true
+          },
+          "practice_level": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 9
+          },
+          "difficulty_score": {
+            "type": "number",
+            "nullable": true
+          }
+        }
+      },
+      "AccountActivity": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "month",
+          "timezone",
+          "week_start",
+          "week_end",
+          "weekly",
+          "monthly",
+          "rating",
+          "latest_rating_delta",
+          "count",
+          "has_next",
+          "page",
+          "records",
+          "server_time"
+        ],
+        "properties": {
+          "month": {
+            "type": "string",
+            "pattern": "^20[0-9]{2}-(0[1-9]|1[0-2])$"
+          },
+          "timezone": {
+            "type": "string",
+            "enum": [
+              "Asia/Seoul"
+            ]
+          },
+          "week_start": {
+            "type": "string",
+            "format": "date"
+          },
+          "week_end": {
+            "type": "string",
+            "format": "date"
+          },
+          "weekly": {
+            "$ref": "#/components/schemas/ActivityCounts"
+          },
+          "monthly": {
+            "$ref": "#/components/schemas/ActivityCounts"
+          },
+          "rating": {
+            "type": "number",
+            "nullable": true
+          },
+          "latest_rating_delta": {
+            "type": "number",
+            "nullable": true
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "has_next": {
+            "type": "boolean"
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "records": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/AccountActivityRecord"
+            }
+          },
+          "server_time": {
+            "type": "string",
+            "format": "date-time"
           }
         }
       }

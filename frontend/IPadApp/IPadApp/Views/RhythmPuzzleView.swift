@@ -16,7 +16,7 @@ struct RhythmPuzzleView: View {
     private let daily: DailyGameContext?
     private let stage: DrillStageContext?
     init(connection: RhythmConnection?, daily: DailyGameContext? = nil, stage: DrillStageContext? = nil, preparedGame: RhythmPuzzleModel? = nil) {
-        _game = StateObject(wrappedValue:preparedGame ?? RhythmPuzzleModel(connection:connection,stageMode:true)); self.daily = daily; self.stage = stage
+        _game = StateObject(wrappedValue:preparedGame ?? RhythmPuzzleModel(connection:connection,stageMode:true,installedContent:daily == nil)); self.daily = daily; self.stage = stage
     }
     var body: some View {
         GeometryReader { geometry in

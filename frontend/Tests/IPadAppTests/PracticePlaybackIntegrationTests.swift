@@ -1,5 +1,6 @@
 import XCTest
 import SwiftUI
+import AVFoundation
 @testable import IPadApp
 
 @MainActor final class PracticePlaybackIntegrationTests: XCTestCase {
@@ -73,6 +74,48 @@ import SwiftUI
         }
         player.jump(to:0)
         XCTAssertEqual(player.cursor.index,0); XCTAssertTrue(player.isPlaying)
+    }
+    func testExamCountInRendersEveryBeatIncludingTheFirstOnStartAndReplay() async throws {
+        for (numerator,denominator) in [(4,4),(3,4),(6,8)] {
+            let meter = TimeSignature(numerator:numerator,denominator:denominator)
+            let plan = PlaybackPlan.exam(meter:meter,scaleMeasures:1)
+            let count = try XCTUnwrap(plan.countIn)
+            let graph = PianoAudioGraph(), player = PianoPlayback(graph:graph), probe = PianoTimbreProbe()
+            var main = score(), scale = score(bars:1)
+            main.timeSignature = meter; scale.timeSignature = meter
+            try player.prepare(main:main,scale:scale,plan:plan)
+            let rate = graph.click.outputFormat(forBus:0).sampleRate
+            graph.click.installTap(onBus:0,bufferSize:512,format:nil) { buffer,_ in probe.append(buffer) }
+            defer { player.invalidateAudio(); graph.click.removeTap(onBus:0) }
+            let interval = Double(count.ticksPerBeat)/480*60/plan.tempoBpm
+            let duration = Double(count.totalTicks)/480*60/plan.tempoBpm
+            // Both full-score count-ins restart the output, using the same graph.
+            for segment in [1,11] {
+                probe.reset(); player.restore(PlaybackCursor(index:segment,phase:"segment")); player.resume()
+                let deadline = ProcessInfo.processInfo.systemUptime+duration+4
+                let frames = Int(rate*(duration+0.35))
+                while probe.snapshot().count < frames && ProcessInfo.processInfo.systemUptime < deadline {
+                    try await Task.sleep(for:.milliseconds(20))
+                }
+                player.pause()
+                let samples = probe.snapshot()
+                XCTAssertGreaterThanOrEqual(samples.count,frames,"The click sampler must actually render")
+                // Count separate audible attacks, not just scheduled MIDI notes.
+                var quiet = 0, attacks: [Double] = []
+                for (frame,value) in samples.enumerated() {
+                    if abs(value) < 0.0001 { quiet += 1; continue }
+                    if quiet >= Int(rate*0.025) { attacks.append(Double(frame)/rate) }
+                    quiet = 0
+                }
+                XCTAssertEqual(attacks.count,numerator,"\(numerator)/\(denominator), segment \(segment): first count-in beat must not be lost")
+                let first = try XCTUnwrap(attacks.first)
+                XCTAssertGreaterThan(first,0.025,"Output must render silence before the first attack")
+                for index in attacks.indices.dropFirst() {
+                    XCTAssertEqual(attacks[index]-attacks[index-1],interval,accuracy:0.05,"Count-in spacing must preserve the meter and tempo")
+                }
+                XCTAssertEqual(player.sequenceCreationCount,1,"Count-in replay must retain the prepared audio graph")
+            }
+        }
     }
     func testTimerProgressAndMarkedReviewRenderAcrossIPadSizes() async throws {
         let api = try DemoExamAPI(outcome:"completed",storageScope:UUID().uuidString,smallContent:true)

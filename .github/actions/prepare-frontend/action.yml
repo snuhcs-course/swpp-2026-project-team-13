@@ -1,0 +1,46 @@
+name: Prepare frontend tools and assets
+description: Restore compiler caches and verify the same pinned assets in every Mac job.
+inputs:
+  cache-scope:
+    description: Separate module caches for device, full simulator and online simulator builds.
+    required: true
+outputs:
+  toolchain:
+    description: Fingerprint of the Xcode, SDK and Swift compiler versions.
+    value: ${{ steps.toolchain.outputs.key }}
+runs:
+  using: composite
+  steps:
+    - name: Identify the Apple toolchain
+      id: toolchain
+      shell: bash
+      run: |
+        key=$({ xcodebuild -version; xcrun --sdk iphoneos --show-sdk-version; xcrun --sdk iphonesimulator --show-sdk-version; swift --version; } | shasum -a 256 | cut -d ' ' -f 1)
+        echo "key=$key" >> "$GITHUB_OUTPUT"
+    - name: Cache SDK module compilation
+      uses: actions/cache@v4
+      with:
+        path: |
+          build/Device/ModuleCache.noindex
+          build/DerivedData/ModuleCache.noindex
+          build/OnlineContent/ModuleCache.noindex
+        key: ${{ runner.os }}-${{ runner.arch }}-xcode-modules-v1-${{ steps.toolchain.outputs.key }}-${{ inputs.cache-scope }}
+    - name: Fetch pinned external instrument bank and license
+      shell: bash
+      run: python3 scripts/fetch_soundfont.py
+    - name: Verify composer portraits without external downloads
+      shell: bash
+      run: |
+        python3 scripts/fetch_composer_portraits.py --check
+        python3 scripts/test_composer_portraits.py
+    - name: Cache versioned classical grand piano
+      uses: actions/cache@v4
+      with:
+        path: |
+          frontend/IPadApp/IPadApp/Resources/melody-classical-piano.sf2
+          frontend/IPadApp/IPadApp/Resources/melody-piano-bank.json
+          frontend/IPadApp/IPadApp/Resources/melody-piano-license.txt
+        key: melody-ydp-grand-20160804-v1
+    - name: Fetch and verify classical grand piano
+      shell: bash
+      run: python3 scripts/fetch_classical_piano.py
