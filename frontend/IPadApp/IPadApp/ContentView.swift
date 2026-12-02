@@ -19,6 +19,8 @@ struct ContentView: View {
         .environment(\.writingExampleLayout, model.session?.attempt.question.sheetLayout)
         .task { await model.connect() }
         .sheet(isPresented:$model.showingAIConsent,onDismiss:model.cancelAIConsent) { AISharingConsentView(model:model) }
+        // An existing account accepts the current required items once before continuing.
+        .fullScreenCover(isPresented:Binding(get:{ model.needsServiceConsent },set:{ _ in })) { ServiceConsentSheet(model:model) }
         .alert("확인이 필요해요", isPresented: Binding(get: { model.error != nil }, set: { if !$0 { model.error = nil } })) { Button("확인") { model.error = nil } } message: { Text(model.error ?? "") }
         .confirmationDialog("서버 로그아웃을 확인하지 못했어요", isPresented: $model.logoutNeedsConfirmation, titleVisibility: .visible) {
             Button("서버 로그아웃 재시도") { Task { await model.logout() } }

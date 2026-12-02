@@ -14,6 +14,7 @@ struct SignupView: View {
     // Nothing starts checked; optional items never block signup.
     @State private var consent = SignupConsentState()
     @State private var document: ServiceDocument?
+    @State private var webDocument: ConsentDocument?
     // How many fields after the username are open. It only grows, so corrections never collapse the form.
     @State private var revealed = 0
     // The keyboard's next key was pressed before the username check finished.
@@ -93,6 +94,12 @@ struct SignupView: View {
         .onChange(of: model.signupFieldErrors) { _, errors in if errors.contains(where: { $0.field == "username" }) { focus = .username } }
         .onDisappear { password = ""; confirmation = "" }
         .sheet(item:$document) { PolicyInformationView(document:$0) }
+        .sheet(item:$webDocument) { ConsentDocumentView(url:$0.url).ignoresSafeArea() }
+        // The server publishes the items and their versions; a newer version clears the checks.
+        .task(id: model.consentReloadToken) { await model.loadConsentRequirements() }
+        .onAppear { consent.replace(consentItems) }
+        .onChange(of: model.consentRequirements) { _, _ in consent.replace(consentItems) }
+        .onChange(of: model.consentRequirementsLegacy) { _, _ in consent.replace(consentItems) }
     }
 
     private var title: String {
@@ -175,58 +182,40 @@ struct SignupView: View {
             }
         }
     }
-    // Required items first, then the optional Firebase ones, each with its own document.
-    private var consentList: some View {
-        VStack(alignment:.leading,spacing:0) {
-            consentRow(title:"전체 동의",detail:"선택 항목까지 모두 동의해요. 하나씩 고를 수도 있어요.",tag:nil,checked:consent.allAccepted,
-                       bold:true,identifier:"signup-consent-all") { consent.setAll(!consent.allAccepted) }
-            Divider().padding(.vertical,2)
-            ForEach(consent.items) { item in
-                HStack(alignment:.center,spacing:4) {
-                    consentRow(title:item.title,detail:item.detail,tag:item.required ? "필수" : "선택",checked:consent.isAccepted(item.kind),
-                               bold:false,identifier:"signup-consent-\(item.id)") { consent.toggle(item.kind) }
-                    if let target = item.document {
-                        Button("보기") { document = target == .terms ? .terms : target == .privacy ? .privacy : .telemetry }
-                            .font(.system(size:13,weight:.semibold)).foregroundStyle(SolfegeTheme.violet)
-                            .frame(minWidth:44,minHeight:44)
-                            .accessibilityLabel("\(item.title) 문서 보기").accessibilityIdentifier("signup-consent-\(item.id)-document")
-                    }
-                }
-            }
+    /// The server's items, or, for a server without versioned consents, terms and privacy
+    /// checked here only (that server takes `age_over_14` alone and offers no analytics choice).
+    private var consentItems: [ConsentRequirement] {
+        if model.consentRequirementsLegacy {
+            return [ConsentRequirement(kind:"terms",version:"",title:"이용약관 동의",required:true,documentUrl:nil,description:nil),
+                    ConsentRequirement(kind:"privacy",version:"",title:"개인정보 수집·이용 동의",required:true,documentUrl:nil,description:nil)]
         }
-        .padding(.horizontal,14).padding(.vertical,6)
-        .background(SolfegeTheme.field,in:RoundedRectangle(cornerRadius:14))
+        return model.consentRequirements
     }
-    private func consentRow(title: String, detail: String?, tag: String?, checked: Bool, bold: Bool, identifier: String, toggle: @escaping () -> Void) -> some View {
-        Button(action:toggle) {
-            HStack(alignment:.firstTextBaseline,spacing:9) {
-                Image(systemName:checked ? "checkmark.square.fill" : "square")
-                    .font(.system(size:18)).foregroundStyle(checked ? SolfegeTheme.violet : SolfegeTheme.muted)
-                VStack(alignment:.leading,spacing:2) {
-                    HStack(alignment:.firstTextBaseline,spacing:5) {
-                        if let tag {
-                            Text(tag).font(.system(size:12,weight:.bold))
-                                .foregroundStyle(tag == "필수" ? SolfegeTheme.deepViolet : SolfegeTheme.muted)
-                        }
-                        Text(title).font(.system(size:bold ? 15 : 14,weight:bold ? .bold : .regular)).foregroundStyle(SolfegeTheme.ink)
-                    }
-                    if let detail { Text(detail).font(.system(size:12)).foregroundStyle(SolfegeTheme.muted).fixedSize(horizontal:false,vertical:true) }
-                }
-                Spacer(minLength:0)
+    @ViewBuilder private var consentList: some View {
+        if consent.loaded {
+            ConsentChecklist(state:$consent) { item in
+                if let url = item.documentUrl { webDocument = ConsentDocument(url:url) }
+                else { document = item.kind == "privacy" ? .privacy : .terms }
             }
-            .padding(.vertical,8).frame(minHeight:44).contentShape(Rectangle())
+        } else if let message = model.consentRequirementsError {
+            VStack(alignment:.leading,spacing:6) {
+                Text(message).font(.system(size:13)).foregroundStyle(SolfegeTheme.danger).fixedSize(horizontal:false,vertical:true)
+                Button("동의 항목 다시 불러오기") { Task { await model.loadConsentRequirements() } }
+                    .font(.system(size:14,weight:.semibold)).frame(minHeight:44)
+            }.frame(maxWidth:.infinity,alignment:.leading).accessibilityIdentifier("signup-consent-error")
+        } else {
+            HStack(spacing:8) { ProgressView(); Text("동의 항목을 불러오는 중").font(.system(size:13)).foregroundStyle(SolfegeTheme.muted) }
+                .frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
         }
-        .buttonStyle(.plain)
-        .accessibilityElement(children:.combine)
-        .accessibilityAddTraits(.isToggle)
-        .accessibilityValue(checked ? "동의함" : "동의 안 함")
-        .accessibilityIdentifier(identifier)
     }
     /// Says which required item is still open once everything else is filled in.
     private var consentHint: String? {
+        guard consent.loaded else { return nil }
         let missing = consent.missingRequired
-        guard !missing.isEmpty else { return "선택 항목은 동의하지 않아도 가입할 수 있어요. 설정에서 언제든 바꿀 수 있어요." }
-        if missing.contains(where: { $0.kind == .age }) && missing.count == 1 { return "이번 베타는 만 14세 이상만 참여할 수 있어요." }
+        guard !missing.isEmpty else {
+            return consent.requirements.contains { !$0.required } ? "선택 항목은 동의하지 않아도 가입할 수 있어요. 설정에서 언제든 바꿀 수 있어요." : nil
+        }
+        if missing.count == 1 && missing[0].kind == SignupConsentState.ageKind { return "이번 베타는 만 14세 이상만 참여할 수 있어요." }
         return "필수 항목에 모두 동의해야 가입할 수 있어요."
     }
     private func advance(from field: Field) {
@@ -257,6 +246,6 @@ struct SignupView: View {
         guard !model.authenticating, isReady, (model.signupRetryUntil ?? .distantPast) <= Date() else { return }
         // Clear the view state immediately; retain the password only for this request.
         let submittedPassword = password; password = ""; confirmation = ""; focus = nil; showPassword = false; passwordWasCleared = true
-        Task { await model.signup(username: username, displayName: displayName, password: submittedPassword,ageConfirmed:consent.ageConfirmed,telemetry:consent.telemetry()) }
+        Task { await model.signup(username: username, displayName: displayName, password: submittedPassword,ageConfirmed:consent.ageConfirmed,consents:model.consentRequirementsLegacy ? [:] : consent.choices) }
     }
 }

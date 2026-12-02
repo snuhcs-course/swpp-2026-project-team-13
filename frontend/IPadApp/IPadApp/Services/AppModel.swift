@@ -145,6 +145,8 @@ import PencilKit
     }
     /// An Exam that is being written, graded, retried or whose result was never opened.
     var unfinishedExam: SessionRecord? { history.filter { $0.blocksNewExam }.last }
+    /// Writing, grading or an unseen result here, or on the server (another device included).
+    var examNeedsAttention: Bool { unfinishedExam != nil || examProgress?.requiresAttention == true }
     /// History lists finished work only: completed self-assessment, or an Exam result already seen.
     func showsInHistory(_ item: AccountActivityRecord) -> Bool {
         guard item.completed else { return false }
@@ -227,6 +229,7 @@ import PencilKit
         correctScoreImage = nil; correctScoreError = nil; prepared = false; connected = false
         waitingSince = nil; error = nil; screen = .main; daily = DailyTrainingState()
         authenticating = false; logoutNeedsConfirmation = false; logoutFailure = nil; pendingLocalLogout = nil
+        examProgress = nil; applyTelemetry(nil)
     }
     private func saveConnection() {
         let defaults = UserDefaults.standard
@@ -258,6 +261,9 @@ import PencilKit
         let list = try await PracticeQuestionList.load { try await candidate.questions(page:$0) }
         guard current() else { throw CancellationError() }
         questions = list.questions; page = list.lastPage; hasNextPage = false; screen = destination
+        // Analytics follows this account's choice before anything else is reported.
+        await refreshAccountConsents()
+        if !local.pendingDiscards().isEmpty { Task { await self.sendPendingDiscards() } }
     }
     func connect(token: String? = nil, destination: Screen = .main) async {
         authentication.cancel(); clearUserState(); saveConnection()
@@ -365,13 +371,75 @@ import PencilKit
         guard !Task.isCancelled, server == requested else { return }
         checkedUsername = (requested, username, status)
     }
-    /// Optional Firebase collection on this device. Nil until chosen: nothing is collected.
-    @Published private(set) var telemetryConsent: TelemetryConsent? = TelemetryConsent.load()
-    func setTelemetryConsent(diagnostics: Bool, usage: Bool) {
-        let value = TelemetryConsent(diagnostics: diagnostics, usage: usage, decidedAt: Date())
-        value.save(); telemetryConsent = value; Telemetry.apply(value)
+    // MARK: Service consents (terms, privacy, optional analytics)
+
+    /// The signup checklist's server items. Empty until loaded; `consentRequirementsLegacy`
+    /// means the server predates versioned consents and only takes `age_over_14`.
+    @Published private(set) var consentRequirements: [ConsentRequirement] = []
+    @Published private(set) var consentRequirementsLegacy = false
+    @Published private(set) var consentRequirementsError: String?
+    /// Bumped when the server says the published items changed; the signup form reloads them.
+    @Published private(set) var consentReloadToken = 0
+    /// The signed-in account's choices. Nil for the demo, older servers and while loading.
+    @Published private(set) var accountConsents: AccountConsents?
+    @Published private(set) var savingConsents = false
+    /// An existing account that has not accepted the current required items yet.
+    var needsServiceConsent: Bool { accountConsents?.needsRequiredConsent == true && connected && !demo }
+
+    func loadConsentRequirements() async {
+        let requested = server
+        guard !demo, let base = URL(string: requested), let client = try? HTTPExamAPI(base: base, session: httpSession) else { return }
+        consentRequirementsError = nil
+        do {
+            let value = try await client.consentRequirements()
+            guard server == requested else { return }
+            consentRequirements = value.items; consentRequirementsLegacy = false
+        } catch SolfegeError.server(404, _, _) {
+            guard server == requested else { return }
+            consentRequirements = []; consentRequirementsLegacy = true
+        } catch {
+            guard server == requested, !(error is CancellationError) else { return }
+            consentRequirementsError = "동의 항목을 불러오지 못했어요. 연결을 확인한 뒤 다시 시도해 주세요."
+        }
     }
-    func signup(username: String, displayName: String, password: String, ageConfirmed: Bool = false, telemetry: TelemetryConsent? = nil) async {
+    func refreshAccountConsents() async {
+        guard !demo, let api, let store else { applyTelemetry(nil); return }
+        do {
+            let value = try await api.accountConsents()
+            guard self.store === store else { return }
+            applyTelemetry(value)
+        } catch {
+            // Unknown means off: never collect on a guess. Older servers have no consents.
+            guard self.store === store else { return }
+            applyTelemetry(nil)
+        }
+    }
+    private func applyTelemetry(_ value: AccountConsents?) {
+        accountConsents = value
+        Telemetry.apply(enabled: value?.telemetryEnabled == true)
+    }
+    @discardableResult func saveConsents(_ choices: [String: ConsentChoice]) async -> Bool {
+        guard let api, let store, !savingConsents else { return false }
+        savingConsents = true; defer { savingConsents = false }
+        do {
+            let value = try await api.saveConsents(choices)
+            guard self.store === store else { return false }
+            applyTelemetry(value); return true
+        } catch {
+            guard self.store === store else { return false }
+            if case SolfegeError.server(409, let envelope?, _) = error, envelope.error.code == "POLICY_VERSION_CHANGED" {
+                await refreshAccountConsents()
+                self.error = "안내 내용이 바뀌었어요. 바뀐 내용을 확인한 뒤 다시 선택해 주세요."
+            } else { report(error) }
+            return false
+        }
+    }
+    func setTelemetry(_ accepted: Bool) async {
+        guard let item = accountConsents?.telemetry else { return }
+        await saveConsents([item.kind: ConsentChoice(version: item.version, accepted: accepted)])
+    }
+
+    func signup(username: String, displayName: String, password: String, ageConfirmed: Bool = false, consents: [String: ConsentChoice] = [:]) async {
         guard ageConfirmed else { report(SolfegeError.configuration("이번 베타는 만 14세 이상만 참여할 수 있어요. 연령 확인 항목을 확인해 주세요.")); return }
         guard let base = URL(string: server), let origin = Origin(base) else { report(SolfegeError.configuration("API 주소를 확인해 주세요.")); return }
         if let deadline = signupDeadlines[origin.key], deadline > Date() { signupRetryUntil = deadline; return }
@@ -384,10 +452,10 @@ import PencilKit
         do {
             let client = try HTTPExamAPI(base: base, session: httpSession)
             client.isCurrent = { [weak self] in self?.authentication.matches(ticket) == true }
-            let result = try await client.signup(username: username, displayName: displayName, password: password,ageConfirmed:ageConfirmed)
+            let result = try await client.signup(username: username, displayName: displayName, password: password,ageConfirmed:ageConfirmed,consents:consents)
             guard authentication.accept(result.accessToken, for: ticket) else { return }
-            // The choice made on the form applies once the account exists, before any event.
-            if let telemetry { setTelemetryConsent(diagnostics: telemetry.diagnostics, usage: telemetry.usage) }
+            // The server stored the form's choices with the account; apply them before any event.
+            Telemetry.apply(enabled: consents[ConsentRequirement.telemetryKind]?.accepted == true)
             Telemetry.login(signup: true)
             uncertainSignup = nil; signupDeadlines[origin.key] = nil; signupRetryUntil = nil; showingSignup = false
             try TokenVault.save(result.accessToken, server: base.absoluteString); sessionOnlyToken = nil
@@ -410,6 +478,11 @@ import PencilKit
         case "USERNAME_TAKEN", "VALIDATION_ERROR":
             signupFieldErrors = envelope.error.fields
             if envelope.error.fields.isEmpty { report(error) }
+        case "POLICY_VERSION_CHANGED", "SERVICE_CONSENT_REQUIRED":
+            // A newer document was published while the form was open, or a required item is missing.
+            self.error = envelope.error.code == "POLICY_VERSION_CHANGED"
+                ? "약관이나 개인정보 안내가 바뀌었어요. 바뀐 항목을 다시 확인하고 동의해 주세요." : envelope.error.message
+            consentReloadToken += 1   // the signup form loads the current items again
         case "SIGNUP_DISABLED":
             signupEnabled = false; showingSignup = false
             self.error = "현재 회원가입을 제공하지 않습니다. 계정이 있다면 로그인해 주세요."
@@ -980,6 +1053,25 @@ import PencilKit
         }
         drawing.freeze(isLocked)
     }
+    private func acknowledgeResult(_ id: UUID, jobId: UUID) {
+        guard let api, let store else { return }
+        Task {
+            // A failure leaves the server's copy unseen; recommendations bring the result back.
+            guard let receipt = try? await api.acknowledgeExamResult(id, jobId: jobId), self.store === store,
+                  var record = self.history.first(where: { $0.id == id }) else { return }
+            record.attempt.examResultViewedAt = receipt.viewedAt
+            try? store.save(record); self.history = (try? store.all()) ?? self.history
+            if self.session?.id == id { self.session?.attempt.examResultViewedAt = receipt.viewedAt }
+            await self.refreshExamProgress()
+        }
+    }
+    /// The server's view of an unfinished Exam, so another device's exam shows as in progress.
+    @Published private(set) var examProgress: ExamProgress?
+    func refreshExamProgress() async {
+        guard !demo, let api, let store else { return }
+        guard let value = try? await api.examProgress(), self.store === store else { return }
+        examProgress = value
+    }
     private func loadResult() async throws {
         guard let api, let store, var record = session else { return }
         guard let answerId = record.attempt.submittedAnswerId else { throw SolfegeError.transport("제출한 답안이 없습니다.") }
@@ -1000,11 +1092,12 @@ import PencilKit
                 self.examOffer = nil; try store.saveExamOffer(nil)
             }
             if grading.isPending && waitingSince == nil { waitingSince = Date() }
-            if record.awaitsResultView, screen == .result, foreground {
-                // The completed result is on screen now; only then does it join History.
+            if grading.status == "completed", record.resultViewed != true || record.attempt.examResultViewedAt == nil,
+               screen == .result, foreground {
+                // The completed result is on screen now; only then does it join History. Level-test
+                // results are acknowledged too. Polling or loading in the background never counts.
                 record.resultViewed = true
-                let id = record.id
-                Task { try? await api.acknowledgeExamResult(id) }
+                acknowledgeResult(record.id, jobId: grading.jobId)
             }
         }
         try persist(record)
@@ -1209,7 +1302,21 @@ import PencilKit
             if (try? store.pending())?.question.id == record.attempt.question.id { try store.savePending(nil) }
         } catch { report(error) }
         dropPracticeFiles(record.id, store: store)
-        if let api { let id = record.id; Task { try? await api.abandonPractice(id) } }
+        // The server deletes it too. Offline, the request waits and is sent on the next connection.
+        try? store.addPendingDiscard(record.id)
+        Task { await sendPendingDiscards() }
+    }
+    /// Sends explicit Practice exits that have not reached the server yet. A deleted, missing or
+    /// already-completed attempt is final; only connection failures keep the request for later.
+    func sendPendingDiscards() async {
+        guard let api, let store else { return }
+        for id in store.pendingDiscards() {
+            do { try await api.abandonPractice(id) }
+            catch SolfegeError.server(let status, _, _) where status == 404 || status == 409 { }
+            catch { return }
+            guard self.store === store else { return }
+            try? store.removePendingDiscard(id)
+        }
     }
     private func dropPracticeFiles(_ id: UUID, store: LocalStore) {
         do {

@@ -13,6 +13,8 @@ struct RhythmJournal: Codable {
     var draft: RhythmDraft?
     var records: [RhythmPlayRecord] = []
     var synced: Set<UUID> = []
+    /// Kept on this device only: the account declined analytics (server 403), so these are never sent.
+    var withheld: Set<UUID>? = nil
 }
 
 // Lives under the same per-origin/per-user directory as Exam/Practice. Account

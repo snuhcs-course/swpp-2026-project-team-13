@@ -23,29 +23,29 @@ import FirebasePerformance
               Bundle.main.path(forResource: "GoogleService-Info", ofType: "plist") != nil else { return }
         FirebaseApp.configure()
         enabled = true
-        apply(TelemetryConsent.load())
+        apply(enabled: false)
         HTTPInstrumentation.begin = { request in networkMetric(for: request) }
         HangDetector.shared.start { duration in Telemetry.hang(duration) }
     }
 
     // MARK: Consent
 
-    /// The device's optional-collection choice (SignupConsent.swift). Nil collects nothing.
-    private(set) static var consent: TelemetryConsent?
-    private static var usage: Bool { enabled && consent?.usage == true }
-    private static var diagnostics: Bool { enabled && consent?.diagnostics == true }
+    /// The signed-in account's `telemetry_enabled` (`me/consents/`). Off when undecided,
+    /// declined, offline, signed out or switching accounts; nothing is queued for later.
+    private(set) static var allowed = false
+    private static var usage: Bool { enabled && allowed }
+    private static var diagnostics: Bool { enabled && allowed }
 
-    /// Turns each Firebase purpose on or off. Info.plist starts all three off, so nothing is
-    /// sent before a choice; a purpose turned off stops collecting from this call on.
-    static func apply(_ value: TelemetryConsent?) {
-        consent = value
+    /// Info.plist starts Analytics, Crashlytics and Performance off, so nothing is sent before
+    /// a choice. Turning it off stops collection from this call on and drops unsent crash reports.
+    static func apply(enabled value: Bool) {
+        allowed = value
         guard enabled else { return }
-        let usage = value?.usage == true, diagnostics = value?.diagnostics == true
-        Analytics.setAnalyticsCollectionEnabled(usage)
-        Performance.sharedInstance().isDataCollectionEnabled = usage
-        if !usage { traces = [:] }   // dropped unstopped, so nothing is sent
-        Crashlytics.crashlytics().setCrashlyticsCollectionEnabled(diagnostics)
-        if !diagnostics { Crashlytics.crashlytics().deleteUnsentReports() }
+        Analytics.setAnalyticsCollectionEnabled(value)
+        Performance.sharedInstance().isDataCollectionEnabled = value
+        if !value { traces = [:] }   // dropped unstopped, so nothing is sent
+        Crashlytics.crashlytics().setCrashlyticsCollectionEnabled(value)
+        if !value { Crashlytics.crashlytics().deleteUnsentReports() }
     }
 
     // MARK: Feature usage

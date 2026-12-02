@@ -23,7 +23,7 @@ struct MainHomeView: View {
     private var offline: Bool { !model.connected && !model.authenticating }
     private var locked: Bool { model.busy || model.authenticating }
     // Writing, grading and an unseen result are one unfinished Exam: the Exam key says so.
-    private var examInProgress: Bool { model.connected && model.unfinishedExam != nil }
+    private var examInProgress: Bool { model.connected && model.examNeedsAttention }
 
     var body: some View {
         GeometryReader { proxy in
@@ -46,6 +46,7 @@ struct MainHomeView: View {
         .background(SolfegeTheme.soft.ignoresSafeArea())
         .task(id: model.profile?.id) { model.loadDailyStreak() }
         .task(id: model.selectedVoice) { MenuKeySound.shared.prepare() }
+        .task(id: model.profile?.id) { await model.refreshExamProgress() }
     }
 
     private var topBar: some View {

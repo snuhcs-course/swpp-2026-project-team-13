@@ -237,6 +237,8 @@ struct Attempt: Codable, Identifiable, Equatable {
     var mode: String? = nil
     var featureAnalysisId: UUID? = nil
     var examRatingSnapshot: ExamRatingSnapshot? = nil
+    /// Set by the server once this result was opened (`result-viewed`); nil when unseen or older servers.
+    var examResultViewedAt: Date? = nil
     var studyMode: StudyMode { mode.flatMap { StudyMode(rawValue:$0) } ?? (gradingMode == "self" ? .practice : .exam) }
     var levelTestStage: LevelTestSnapshot? { studyMode == .exam ? examRatingSnapshot?.levelTest : nil }
 }

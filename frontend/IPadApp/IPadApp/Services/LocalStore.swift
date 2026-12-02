@@ -131,6 +131,21 @@ final class LocalStore {
         let kept = Array(ids).suffix(500)
         try ContractJSON.encoder().encode(Array(kept)).write(to: root.appendingPathComponent("discarded-practice.json"), options: .atomic)
     }
+    /// Explicit Practice exits the server has not confirmed yet (`DELETE attempts/{id}/`).
+    func pendingDiscards() -> [UUID] {
+        let file = root.appendingPathComponent("pending-discards.json")
+        guard let data = try? Data(contentsOf: file), let ids = try? ContractJSON.decoder().decode([UUID].self, from: data) else { return [] }
+        return ids
+    }
+    func addPendingDiscard(_ id: UUID) throws {
+        var ids = pendingDiscards(); guard !ids.contains(id) else { return }
+        ids.append(id)
+        try ContractJSON.encoder().encode(Array(ids.suffix(200))).write(to: root.appendingPathComponent("pending-discards.json"), options: .atomic)
+    }
+    func removePendingDiscard(_ id: UUID) throws {
+        let ids = pendingDiscards().filter { $0 != id }
+        try ContractJSON.encoder().encode(ids).write(to: root.appendingPathComponent("pending-discards.json"), options: .atomic)
+    }
     func write(_ data: Data, name: String, id: UUID) throws { try data.write(to: folder(id).appendingPathComponent(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
     func read(_ name: String, id: UUID) throws -> Data { try Data(contentsOf: folder(id).appendingPathComponent(name)) }
     func exists(_ name: String, id: UUID) -> Bool { FileManager.default.fileExists(atPath: root.appendingPathComponent(id.uuidString).appendingPathComponent(name).path) }

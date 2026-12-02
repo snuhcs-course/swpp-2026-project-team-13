@@ -16,7 +16,7 @@
     <key>ITSAppUsesNonExemptEncryption</key><false/>
     <!-- Firebase telemetry (Services/Telemetry.swift): screens and HTTP timings are reported by the app itself. -->
     <key>FirebaseAutomaticScreenReportingEnabled</key><false/>
-    <!-- Off until the person chooses in signup or Settings (Core/SignupConsent.swift). -->
+    <!-- Off until the signed-in account allows analytics (me/consents/, Services/Telemetry.swift). -->
     <key>FIREBASE_ANALYTICS_COLLECTION_ENABLED</key><false/>
     <key>FirebaseCrashlyticsCollectionEnabled</key><false/>
     <key>firebase_performance_collection_enabled</key><false/>

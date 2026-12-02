@@ -4,57 +4,72 @@ import Foundation
 
 /// Beta feedback: signup consent, Practice display names, list defaults and scale tempo.
 final class BetaFeedbackTests: XCTestCase {
-    // MARK: Signup consent
+    // MARK: Signup consent (server contract: auth/consent-requirements/, signup consents)
 
-    func testNothingStartsCheckedAndOptionalItemsNeverBlockSignup() {
-        var consent = SignupConsentState()
+    private let published = [
+        ConsentRequirement(kind: "terms", version: "terms-ko-2026-12-07-v1", title: "이용약관 동의", required: true,
+                           documentUrl: URL(string: "https://example.org/legal/terms/"), description: nil),
+        ConsentRequirement(kind: "privacy", version: "privacy-ko-2026-12-07-v2", title: "개인정보 수집·이용 동의", required: true,
+                           documentUrl: URL(string: "https://example.org/legal/privacy-v2/"), description: "필수 정보"),
+        ConsentRequirement(kind: "telemetry", version: "analytics-diagnostics-v1", title: "앱 이용·오류 분석 정보 수집 동의", required: false,
+                           documentUrl: URL(string: "https://example.org/legal/privacy-v2/"), description: "선택"),
+    ]
+
+    func testNothingStartsCheckedAndOptionalAnalyticsNeverBlocksSignup() throws {
+        try ConsentRequirements(items: published).validate()
+        var consent = SignupConsentState(requirements: published)
         XCTAssertTrue(consent.accepted.isEmpty)
         XCTAssertFalse(consent.requiredAccepted)
-        XCTAssertEqual(consent.items.filter(\.required).map(\.kind), [.age, .terms, .privacy])
-        XCTAssertEqual(consent.items.filter { !$0.required }.map(\.kind), [.diagnostics, .usage])
-        for kind in [SignupConsentItem.Kind.age, .terms, .privacy] { consent.toggle(kind) }
-        XCTAssertTrue(consent.requiredAccepted)
-        XCTAssertFalse(consent.allAccepted)
-        XCTAssertTrue(consent.ageConfirmed)
-        let telemetry = consent.telemetry()
-        XCTAssertFalse(telemetry.diagnostics)
-        XCTAssertFalse(telemetry.usage)
+        XCTAssertEqual(consent.rows.filter(\.required).map(\.kind), ["age", "terms", "privacy"])
+        for kind in ["age", "terms", "privacy"] { consent.toggle(kind) }
+        XCTAssertTrue(consent.requiredAccepted); XCTAssertFalse(consent.allAccepted); XCTAssertTrue(consent.ageConfirmed)
+        // Every published item is sent with its version; declined analytics is an explicit false.
+        XCTAssertEqual(consent.choices, [
+            "terms": ConsentChoice(version: "terms-ko-2026-12-07-v1", accepted: true),
+            "privacy": ConsentChoice(version: "privacy-ko-2026-12-07-v2", accepted: true),
+            "telemetry": ConsentChoice(version: "analytics-diagnostics-v1", accepted: false)])
     }
 
     func testEachRequiredItemIsNeededAndAgeIsNotTheOnlyOne() {
-        for missing in [SignupConsentItem.Kind.age, .terms, .privacy] {
-            var consent = SignupConsentState()
-            consent.setAll(true)
-            consent.toggle(missing)
-            XCTAssertFalse(consent.requiredAccepted, "\(missing)")
+        for missing in ["age", "terms", "privacy"] {
+            var consent = SignupConsentState(requirements: published)
+            consent.setAll(true); consent.toggle(missing)
+            XCTAssertFalse(consent.requiredAccepted, missing)
             XCTAssertEqual(consent.missingRequired.map(\.kind), [missing])
         }
+        XCTAssertFalse(SignupConsentState().requiredAccepted, "Nothing can be submitted before the items load")
     }
 
-    func testAllToggleAndPerPurposeTelemetry() {
-        var consent = SignupConsentState()
+    func testAllToggleAndANewVersionClearsTheChecks() {
+        var consent = SignupConsentState(requirements: published)
         consent.setAll(true)
-        XCTAssertTrue(consent.allAccepted)
-        XCTAssertEqual(consent.telemetry().diagnostics, true)
-        XCTAssertEqual(consent.telemetry().usage, true)
-        consent.toggle(.usage)
-        XCTAssertFalse(consent.allAccepted)
-        XCTAssertEqual(consent.telemetry().diagnostics, true)
-        XCTAssertEqual(consent.telemetry().usage, false)
-        consent.setAll(false)
-        XCTAssertTrue(consent.accepted.isEmpty)
+        XCTAssertTrue(consent.allAccepted); XCTAssertEqual(consent.choices["telemetry"]?.accepted, true)
+        var changed = published; changed[1].version = "privacy-ko-2027-01-01-v3"
+        consent.replace(changed)
+        XCTAssertEqual(consent.accepted, ["age"], "A republished document must be read and accepted again")
+        consent.replace(changed)
+        XCTAssertEqual(consent.accepted, ["age"])
     }
 
-    func testTelemetryChoiceIsStoredPerVersionAndUndecidedMeansOff() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "telemetry-consent-\(UUID())"))
-        XCTAssertNil(TelemetryConsent.load(defaults))
-        TelemetryConsent(diagnostics: true, usage: false, decidedAt: Date(timeIntervalSince1970: 0)).save(defaults)
-        let loaded = try XCTUnwrap(TelemetryConsent.load(defaults))
-        XCTAssertTrue(loaded.diagnostics)
-        XCTAssertFalse(loaded.usage)
-        // A new collection scope needs a new choice.
-        TelemetryConsent(diagnostics: true, usage: true, version: "older", decidedAt: Date()).save(defaults)
-        XCTAssertNil(TelemetryConsent.load(defaults))
+    func testRequirementsMustKeepTermsAndPrivacyRequiredAndAnalyticsOptional() {
+        var optionalPrivacy = published; optionalPrivacy[1].required = false
+        XCTAssertThrowsError(try ConsentRequirements(items: optionalPrivacy).validate())
+        var requiredTelemetry = published; requiredTelemetry[2].required = true
+        XCTAssertThrowsError(try ConsentRequirements(items: requiredTelemetry).validate())
+        var plainHTTP = published; plainHTTP[0].documentUrl = URL(string: "http://example.org/terms/")
+        XCTAssertThrowsError(try ConsentRequirements(items: plainHTTP).validate())
+    }
+
+    func testAccountConsentsDecodeFromTheServerShape() throws {
+        let json = """
+        {"items":[{"kind":"terms","version":"t1","title":"이용약관 동의","required":true,"document_url":"https://example.org/t/","description":"d","accepted":true,"updated_at":"2026-12-07T00:00:00Z"},
+                  {"kind":"telemetry","version":"a1","title":"분석","required":false,"document_url":null,"description":null,"accepted":false,"updated_at":null}],
+         "needs_required_consent":false,"telemetry_enabled":false}
+        """
+        let value = try ContractJSON.decoder().decode(AccountConsents.self, from: Data(json.utf8))
+        XCTAssertFalse(value.needsRequiredConsent); XCTAssertFalse(value.telemetryEnabled)
+        XCTAssertEqual(value.telemetry?.version, "a1")
+        XCTAssertEqual(value.items.first?.requirement.documentUrl?.absoluteString, "https://example.org/t/")
     }
 
     // MARK: Practice lists

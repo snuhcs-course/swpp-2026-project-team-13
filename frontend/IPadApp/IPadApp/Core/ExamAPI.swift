@@ -39,10 +39,20 @@ import FoundationNetworking
     func practiceAssessment(_ id: UUID) async throws -> PracticeAssessment
     func saveSelfAssessment(_ id: UUID, request: SelfAssessmentWrite, key: UUID) async throws -> PracticeAssessment
     func asset(_ url: URL, authenticated: Bool, limit: Int) async throws -> Data
-    /// Server contract pending (see the PR): records that the user explicitly abandoned a Practice.
+    /// `DELETE attempts/{id}/`: an explicitly abandoned, unfinished Practice. 204 even when already gone.
     func abandonPractice(_ id: UUID) async throws
-    /// Server contract pending (see the PR): records that a completed Exam result was opened.
-    func acknowledgeExamResult(_ id: UUID) async throws
+    /// `POST attempts/{id}/result-viewed/`: this completed result was on screen. Only then does it join History.
+    func acknowledgeExamResult(_ id: UUID, jobId: UUID) async throws -> ExamResultViewReceipt
+    /// `GET exam/progress/`: an Exam being written, graded or waiting to be seen.
+    func examProgress() async throws -> ExamProgress
+    func accountConsents() async throws -> AccountConsents
+    func saveConsents(_ choices: [String: ConsentChoice]) async throws -> AccountConsents
+}
+
+struct ExamResultViewReceipt: Codable, Equatable { var attemptId: UUID; var jobId: UUID; var viewedAt: Date }
+struct ExamProgress: Codable, Equatable {
+    var activeAttemptId: UUID?; var status: String?; var gradingStatus: String?
+    var resultViewedAt: Date?; var requiresAttention: Bool
 }
 
 extension ExamAPI {
@@ -57,9 +67,12 @@ extension ExamAPI {
     }
     func contentManifest() async throws -> ContentManifest { throw SolfegeError.unsupported("문제 자료를 지원하는 서버로 업데이트해 주세요.") }
     func contentAsset(_ asset: ContentAsset) async throws -> Data { throw SolfegeError.unsupported("서버의 문제 파일을 받을 수 없습니다.") }
-    // No endpoint is assumed until the server contract is agreed. Local state still applies.
+    // The demo and older servers have none of these; local state still applies.
     func abandonPractice(_ id: UUID) async throws {}
-    func acknowledgeExamResult(_ id: UUID) async throws {}
+    func acknowledgeExamResult(_ id: UUID, jobId: UUID) async throws -> ExamResultViewReceipt { ExamResultViewReceipt(attemptId: id, jobId: jobId, viewedAt: Date()) }
+    func examProgress() async throws -> ExamProgress { throw SolfegeError.unsupported("시험 진행 상태를 지원하는 서버로 업데이트해 주세요.") }
+    func accountConsents() async throws -> AccountConsents { throw SolfegeError.unsupported("서비스 동의를 지원하는 서버로 업데이트해 주세요.") }
+    func saveConsents(_ choices: [String: ConsentChoice]) async throws -> AccountConsents { throw SolfegeError.unsupported("서비스 동의를 지원하는 서버로 업데이트해 주세요.") }
     func examRecommendations() async throws -> ExamOffer { throw SolfegeError.unsupported("서버를 레이팅 시험 지원 버전으로 업데이트해 주세요.") }
     func saveRhythmPlay(_ record: RhythmPlayRecord) async throws -> RhythmReceipt { throw SolfegeError.unsupported("서버를 리듬 게임 지원 버전으로 업데이트해 주세요.") }
     func createAttempt(question: Question, mode: StudyMode, key: UUID) async throws -> Attempt {
@@ -243,10 +256,34 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
         r.timeoutInterval = 3
         return try ContractJSON.decoder().decode(UsernameCheck.self, from: await execute(r, limit: 256 * 1024, retry: false))
     }
-    func signup(username: String, displayName: String, password: String, ageConfirmed: Bool = false) async throws -> LoginResponse {
-        let body = try JSONSerialization.data(withJSONObject: ["username": username, "display_name": displayName, "password": password, "age_over_14":ageConfirmed])
-        return try await credentialResponse("auth/signup/", body: body)
+    func signup(username: String, displayName: String, password: String, ageConfirmed: Bool = false, consents: [String: ConsentChoice] = [:]) async throws -> LoginResponse {
+        var fields: [String: Any] = ["username": username, "display_name": displayName, "password": password, "age_over_14":ageConfirmed]
+        if !consents.isEmpty {
+            fields["consents"] = consents.mapValues { ["version": $0.version, "accepted": $0.accepted] as [String: Any] }
+        }
+        return try await credentialResponse("auth/signup/", body: JSONSerialization.data(withJSONObject: fields))
     }
+    /// Public: the signup form needs the current versions before an account exists.
+    func consentRequirements() async throws -> ConsentRequirements {
+        let r = try request(endpoint("auth/consent-requirements/"), authenticated: false)
+        let value = try ContractJSON.decoder().decode(ConsentRequirements.self, from: await execute(r, limit: 256 * 1024))
+        try value.validate()
+        return value
+    }
+    func accountConsents() async throws -> AccountConsents { try await json("me/consents/") }
+    func saveConsents(_ choices: [String: ConsentChoice]) async throws -> AccountConsents {
+        try await json("me/consents/", method: "PUT", body: JSONSerialization.data(withJSONObject: choices.mapValues { ["version": $0.version, "accepted": $0.accepted] as [String: Any] }))
+    }
+    func abandonPractice(_ id: UUID) async throws {
+        _ = try await execute(request(endpoint("attempts/\(id.uuidString.lowercased())/"), method: "DELETE"), limit: 256 * 1024, expectsNoContent: true)
+    }
+    func acknowledgeExamResult(_ id: UUID, jobId: UUID) async throws -> ExamResultViewReceipt {
+        let value: ExamResultViewReceipt = try await json("attempts/\(id.uuidString.lowercased())/result-viewed/", method: "POST",
+                                                   body: JSONSerialization.data(withJSONObject: ["job_id": jobId.uuidString.lowercased()]))
+        guard value.attemptId == id, value.jobId == jobId else { throw SolfegeError.transport("결과 확인 응답이 시험과 다릅니다.") }
+        return value
+    }
+    func examProgress() async throws -> ExamProgress { try await json("exam/progress/") }
     private func credentialResponse(_ path: String, body: Data) async throws -> LoginResponse {
         let r = try request(endpoint(path), method: "POST", authenticated: false, body: body, contentType: "application/json")
         let value = try ContractJSON.decoder().decode(LoginResponse.self, from: await execute(r, limit: 256 * 1024, retry: false))
