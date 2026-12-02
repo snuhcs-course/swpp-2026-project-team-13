@@ -15,16 +15,28 @@ RESULT_SCHEMA = {"type": "object", "additionalProperties": False, "properties": 
 
 def schema_for_version(version):
     schema = copy.deepcopy(RESULT_SCHEMA)
-    if version in ("ai-melodic-v2", "ai-melodic-v3"):
+    if version in ("ai-melodic-v2", "ai-melodic-v3", "ai-melodic-v4"):
         schema["properties"]["status"]["enum"] = ["completed"]
         for field in ("score", "pitch_accuracy", "rhythm_accuracy"):
             schema["properties"][field].update(type="integer" if field == "score" else "number", minimum=0, maximum=100)
+    if version == 'ai-melodic-v4':
+        from .coaching import COACH_SCHEMA
+        feedback = schema['properties']['feedback']
+        feedback['properties']['coach'] = copy.deepcopy(COACH_SCHEMA)
+        feedback['required'].append('coach')
+        feedback['properties']['summary']['maxLength'] = 140
+        feedback['properties']['recommendations']['maxItems'] = 0
     return schema
 
 
 def validate_result_for_version(value, layout, version):
+    if version == 'ai-melodic-v4' and isinstance(value, dict):
+        # Coaching is independently validated after the numeric grade. Bad or
+        # missing prose must not discard otherwise valid recognition and scores.
+        value = copy.deepcopy(value)
+        value['feedback'] = {'summary':'채점을 완료했어요.', 'recommendations':[]}
     result = validate_result(value, layout)
-    if version in ("ai-melodic-v2", "ai-melodic-v3") and result["status"] != "completed":
+    if version in ("ai-melodic-v2", "ai-melodic-v3", "ai-melodic-v4") and result["status"] != "completed":
         raise ValueError("a submitted exam must receive a numeric grade")
     return result
 

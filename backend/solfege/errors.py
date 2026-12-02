@@ -9,7 +9,7 @@ from rest_framework.response import Response
 from rest_framework.views import exception_handler as default_handler
 from .client_ip import from_trusted_proxy
 
-BOUNDED_BODY_PATHS = {"/api/v1/auth/login/", "/api/v1/auth/signup/", "/api/v1/auth/username-check/", "/api/v1/support/messages/"}
+BOUNDED_BODY_PATHS = {"/api/v1/auth/login/", "/api/v1/auth/signup/", "/api/v1/auth/username-check/", "/api/v1/support/messages/", "/api/v1/me/consents/"}
 
 class ContractError(APIException):
     def __init__(self, code, message, status=400, fields=None, retry_after_ms=None):
@@ -51,7 +51,7 @@ class RequestMiddleware:
             too_large = int(request.META.get("CONTENT_LENGTH") or 0) > 11 * 1024 * 1024
         except ValueError:
             too_large = True
-        if request.path in BOUNDED_BODY_PATHS and request.method == "POST":
+        if request.path in BOUNDED_BODY_PATHS and request.method in ("POST", "PUT"):
             # Bound the raw bytes before JSON parsing and attempt accounting.
             # For lengthless WSGI requests the server supplies the body stream.
             stream = request.META.get("wsgi.input", request) if not request.META.get("CONTENT_LENGTH") else request
@@ -82,7 +82,7 @@ class ProxyPathMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
     def __call__(self, request):
-        public_policy = request.path in ("/legal/privacy/", "/legal/terms/")
+        public_policy = request.path in ("/legal/privacy/", "/legal/privacy-v2/", "/legal/terms/")
         if from_trusted_proxy(request) and not public_policy and not request.path.startswith(("/api/", "/assets/")):
             return JsonResponse(envelope(request, "RESOURCE_NOT_FOUND", "리소스를 찾을 수 없습니다."), status=404)
         return self.get_response(request)

@@ -38,7 +38,9 @@ class AccountFixture(TestCase):
             grading_version='ai-melodic-v3',model='fixture',reasoning_effort='medium',prompt_version='fixture',prompt_text='fixture',
             consent_snapshot=consent or {})
         GradingJob.objects.filter(pk=job.pk).update(updated_at=at)
-        attempt.current_job=job; attempt.save(update_fields=['current_job']); job.refresh_from_db()
+        attempt.current_job=job
+        if status=='completed': attempt.exam_result_viewed_at=at
+        attempt.save(update_fields=['current_job','exam_result_viewed_at']); job.refresh_from_db()
         return job
 
 

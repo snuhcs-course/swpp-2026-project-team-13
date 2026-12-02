@@ -1,6 +1,7 @@
 """Transactional offers and exactly-once, server-authoritative rating updates."""
 import uuid
 from django.db import transaction
+from django.db.models import Q
 from . import rating
 from .errors import ContractError
 from .models import Attempt, ExamRatingChange, ExamRatingState
@@ -21,7 +22,9 @@ def active_exam(user):
     # Old, unrated attempts remain readable without blocking the new Exam flow.
     # Failed grading is still unresolved: retry the same answer before a new exam.
     return (Attempt.objects.filter(user=user, mode="exam", exam_rating_snapshot__isnull=False)
-            .exclude(status="submitted", current_job__status="completed")
+            .exclude(status="submitted", current_job__status="completed", exam_result_viewed_at__isnull=False)
+            .exclude(status="submitted", current_job__status="completed",
+                     exam_rating_snapshot__has_key='level_test', exam_rating_snapshot__level_test=True)
             .order_by("created_at", "id").first())
 
 
@@ -32,7 +35,8 @@ def offer_for(user):
         active = active_exam(user)
         if active is not None:
             return dict(id=str(active.id), pool_version=pool_manifest()["version"],
-                        rating=state_json(state), choices=[], active_attempt_id=str(active.id))
+                        rating=state_json(state), choices=[], active_attempt_id=str(active.id),
+                        active_status=active.status, active_grading_status=active.current_job.status if active.current_job else None)
         seen = set(str(q) for q in Attempt.objects.filter(user=user).values_list("question_version__question_id", flat=True))
         versions = {str(v.question_id): v for v in current_versions("exam")}
         eligible_count = len(set(versions)-seen)

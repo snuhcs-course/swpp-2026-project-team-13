@@ -35,7 +35,9 @@ def activity(request):
     start, end = period(*map(int, key.split("-")))
     week_start = datetime.combine(now.date()-timedelta(days=now.weekday()), time(), ZONE)
     week_end = week_start+timedelta(days=7)
-    rows = Attempt.objects.filter(user=request.user,status="submitted").annotate(
+    rows = Attempt.objects.filter(user=request.user,status="submitted").filter(
+        Q(mode="practice") | Q(mode="exam",exam_result_viewed_at__isnull=False)
+    ).annotate(
         first_practice_completed=Min("self_assessments__completed_at", filter=Q(self_assessments__completed=True)),
     ).filter(Q(created_at__gte=start, created_at__lt=end) |
              Q(current_job__updated_at__gte=start, current_job__updated_at__lt=end) |

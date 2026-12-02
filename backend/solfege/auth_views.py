@@ -332,13 +332,17 @@ class SignupView(APIView):
         if request_wait or success_wait:
             raise signup_rate_limited(max(request_wait, success_wait))
         data = json_body(request)
-        if not isinstance(data, dict) or set(data) - (set(SIGNUP_FIELD_RULES) | {"age_over_14"}):
+        if not isinstance(data, dict) or set(data) - (set(SIGNUP_FIELD_RULES) | {"age_over_14", "consents"}):
             raise ContractError("VALIDATION_ERROR", "입력 항목을 확인해 주세요.")
         errors = signup_fields(data)
         if errors:
             raise ContractError("VALIDATION_ERROR", "입력한 내용을 확인해 주세요.", fields=errors)
         if data.get("age_over_14") is not True:
             raise ContractError("AGE_CONFIRMATION_REQUIRED", "이번 베타는 만 14세 이상만 참여할 수 있어요. 연령 확인 항목을 확인해 주세요.", 400)
+        from .account_consents import parse_choices, save_choices
+        choices = None
+        if 'consents' in data or settings.ACCOUNT_ENFORCE_SIGNUP_CONSENT:
+            choices = parse_choices(data.get('consents', {}), complete=True)
         username = data["username"]
         if usernames_differing_by_case(username).exists():
             raise username_taken()
@@ -361,6 +365,8 @@ class SignupView(APIView):
                 user=user, display_name=data["display_name"], created_via="signup", age_confirmed_at=now,
             )
             token = Token.objects.create(user=user)
+            if choices is not None:
+                save_choices(user, choices)
             # Failures before the account existed must not lock the new account out.
             LoginThrottle.objects.filter(key=throttle_key("username", username)).delete()
             row.events.append(now.timestamp())

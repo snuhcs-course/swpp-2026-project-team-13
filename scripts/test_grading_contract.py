@@ -4,11 +4,11 @@ import importlib.util
 import json
 from pathlib import Path
 import unittest
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location("assessment", ROOT / "backend/solfege/assessment.py")
-assessment = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(assessment)
+sys.path.insert(0,str(ROOT/'backend'))
+from solfege import assessment
 LAYOUT = json.loads((ROOT / "backend/content/catalog.json").read_text(encoding="utf-8"))[0]["metadata"]["sheet_layout"]
 
 class AssessmentTests(unittest.TestCase):
@@ -43,7 +43,7 @@ class AssessmentTests(unittest.TestCase):
         value.update(score=None,pitch_accuracy=None,rhythm_accuracy=None)
         self.assertEqual(assessment.validate_result(value,LAYOUT)["status"],"needs_review")
     def test_current_exam_versions_always_require_numeric_grades(self):
-        for version in ("ai-melodic-v2", "ai-melodic-v3"):
+        for version in ("ai-melodic-v2", "ai-melodic-v3", "ai-melodic-v4"):
             with self.subTest(version=version):
                 schema = assessment.schema_for_version(version)
                 self.assertEqual(schema["properties"]["status"]["enum"], ["completed"])
@@ -52,6 +52,15 @@ class AssessmentTests(unittest.TestCase):
                 self.assertEqual(assessment.validate_result_for_version(value, LAYOUT, version)["score"], 0)
                 value.update(status="needs_review", score=None, pitch_accuracy=None, rhythm_accuracy=None)
                 with self.assertRaises(ValueError): assessment.validate_result_for_version(value, LAYOUT, version)
+
+    def test_single_call_prose_is_validated_separately_from_numeric_grade(self):
+        value=self.result(); value['feedback']=None
+        result=assessment.validate_result_for_version(value,LAYOUT,'ai-melodic-v4')
+        self.assertEqual(result['score'],100)
+        self.assertNotIn('coach',result['feedback'])
+        schema=assessment.schema_for_version('ai-melodic-v4')
+        self.assertIn('coach',schema['properties']['feedback']['required'])
+        self.assertEqual(schema['properties']['feedback']['properties']['recommendations']['maxItems'],0)
 
 if __name__ == "__main__":
     unittest.main()

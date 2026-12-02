@@ -1,8 +1,8 @@
-"""Short, evidence-linked coaching. History never enters the numeric grading call."""
+"""Validated short coaching from the same image-aware call as recognition."""
 import copy
 from collections import Counter
 
-PROMPT_VERSION = "exam-coach-b3-history-facts-1"
+PROMPT_VERSION = "exam-coach-unified-b3-1"
 ERROR_TYPES = {"pitch_error", "rhythm_error", "missing_note", "extra_note", "notation_error"}
 
 
@@ -40,17 +40,17 @@ def freeze_for_job(attempt, answer):
     from django.db.models import F
     from .models import GradingJob
     previous = attempt.jobs.filter(answer=answer).exclude(coaching={}).order_by("created_at").first()
-    if previous:
-        return {k: copy.deepcopy(v) for k, v in previous.coaching.items() if k in ("prompt_version", "prompt_text", "history")}
+    if previous and previous.coaching.get('pipeline') == 'single-call-v1':
+        return {k: copy.deepcopy(v) for k, v in previous.coaching.items() if k in ("pipeline", "prompt_version", "prompt_text", "history")}
     cutoff = attempt.submitted_at or attempt.created_at
     jobs = GradingJob.objects.filter(attempt__user_id=attempt.user_id, attempt__mode="exam", status="completed",
         attempt__current_job_id=F("id"), attempt__submitted_at__lt=cutoff, score__isnull=False).exclude(attempt=attempt).select_related("attempt").order_by("-attempt__submitted_at", "-created_at")[:8]
     records = [{"id": str(j.id), "score": j.score, "annotations": j.annotations,
                 "difficulty": (j.attempt.exam_rating_snapshot or {}).get("difficulty_score"),
                 "difficulty_version": (j.attempt.exam_rating_snapshot or {}).get("difficulty_version")} for j in jobs]
-    return {"prompt_version": PROMPT_VERSION,
-            "prompt_text": (settings.BASE_DIR / "solfege" / "coaching-prompt-b3-v1.txt").read_text(encoding="utf-8"),
-            "history": summarize_history(records)}
+    return {"pipeline":'single-call-v1', "prompt_version": PROMPT_VERSION,
+            "prompt_text": (settings.BASE_DIR / "solfege" / "coaching-prompt-unified-b3-v1.txt").read_text(encoding="utf-8"),
+            "history": copy.deepcopy(previous.coaching['history']) if previous and 'history' in previous.coaching else summarize_history(records)}
 
 
 def validate_coach(value, result, history):
@@ -108,42 +108,35 @@ def fallback(result):
             "scope": "current", "history_used": False, "evidence": [], "history_evidence_ids": [], "evidence_warning": []}
 
 
-def generate_coach(job, result, reference, image, deadline):
-    """A failed coaching call must never discard an already validated numeric grade."""
-    import json
-    import subprocess
-    import sys
-    import time
-    from django.conf import settings
-    metadata = copy.deepcopy(job.coaching)
-    try:
-        remaining = min(45, int(deadline - time.monotonic()))
-        if remaining < 8:
-            raise TimeoutError("coaching budget exhausted")
-        history = metadata["history"]
-        payload = {"model": job.model, "reasoning": {"effort": job.reasoning_effort}, "max_tokens": 2400,
-            "provider": {"require_parameters": True},
-            "response_format": {"type": "json_schema", "json_schema": {"name": "solfege_coach", "strict": True, "schema": COACH_SCHEMA}},
-            "messages": [{"role": "system", "content": metadata["prompt_text"]},
-                {"role": "user", "content": [{"type": "text", "text": json.dumps({"reference_musicxml": reference,
-                    "current_grading": result, "history": history}, ensure_ascii=False)},
-                    {"type": "image_url", "image_url": {"url": "data:image/png;base64," + image, "detail": "high"}}]}]}
-        child = subprocess.run([sys.executable, "-m", "solfege.provider"], input=json.dumps({"key": settings.OPENROUTER_API_KEY,
-            "timeout": remaining, "payload": payload}), text=True, encoding="utf-8", capture_output=True,
-            timeout=remaining, cwd=settings.BASE_DIR, check=True)
-        transport = json.loads(child.stdout)
-        if "error_code" in transport:
-            raise ValueError("coaching transport failure")
-        response = transport["response"]
-        metadata.update(usage=response.get("usage") or {}, provider_request_id=str(response.get("id") or ""), raw_response=response)
-        choice = response["choices"][0]
-        if choice.get("finish_reason") != "stop" or choice["message"].get("refusal"):
-            raise ValueError("incomplete coaching")
-        coach = validate_coach(json.loads(choice["message"]["content"]), result, history)
-        metadata["status"] = "completed"
-    except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError, TypeError):
+def prompt_history(metadata):
+    """Only observed error types reach the model, never prior scores/ratings."""
+    history = metadata.get('history') or {}
+    return {'available':bool(history.get('available')), 'source':'completed_exam_ai_observations',
+            'records':[{'job_id':r['job_id'], 'error_counts':r['error_counts']}
+                       for r in history.get('records',[])[:8]]}
+
+
+def attach_single_call_coach(job, result, candidate):
+    metadata = copy.deepcopy(job.coaching or {})
+    history = metadata.get('history') or {'available':False, 'records':[]}
+    errors = any(a['type'] in ERROR_TYPES | {'recognition_uncertain'} for a in result['annotations'])
+    if result['score'] == 100 and not errors:
         coach = fallback(result)
-        metadata["status"] = "fallback"
-    coach = {**coach, "prompt_version": metadata["prompt_version"]}
-    metadata["result"] = coach
-    return {**result["feedback"], "coach": coach}, metadata
+        status = 'completed'
+    else:
+        try:
+            coach = validate_coach(candidate, result, history)
+            if coach['kind'] == 'withheld':
+                raise ValueError('no supported coaching')
+            status = 'completed'
+        except (ValueError,KeyError,TypeError,AttributeError):
+            coach = fallback(result)
+            status = 'fallback'
+    coach = {**coach, 'prompt_version':metadata.get('prompt_version',PROMPT_VERSION)}
+    # Provider usage/raw response is stored once on the grading job. There is
+    # no second request, second cost, or second response to account for here.
+    for old in ('usage','raw_response','provider_request_id'):
+        metadata.pop(old,None)
+    metadata.update(status=status, result=coach, provider_calls=1)
+    return {'summary':' '.join(s for s in (coach['headline'],coach['detail']) if s),
+            'recommendations':[], 'coach':coach}, metadata

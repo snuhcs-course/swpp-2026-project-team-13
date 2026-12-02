@@ -39,10 +39,10 @@ def reference_marks(job):
                "width": (right-left)/w, "height": (system["staff_line_y"][-1]-system["staff_line_y"][0]+120)/h}
         marks = verified.get("measures", {}).get(str(measure), [])
         first = annotation.get("note_index"); last = annotation.get("end_note_index") or first
-        precise = job.grading_version == "ai-melodic-v3" and annotation["type"] != "extra_note" and type(first) is int and type(last) is int and 1 <= first <= last <= len(marks) and last-first+1 <= glyph_budget
+        precise = job.grading_version in ("ai-melodic-v3", "ai-melodic-v4") and annotation["type"] != "extra_note" and type(first) is int and type(last) is int and 1 <= first <= last <= len(marks) and last-first+1 <= glyph_budget
         selected = marks[first-1:last] if precise else []
         glyph_budget -= len(selected)
-        style = "underline" if precise and annotation["type"] in ("rhythm_error", "notation_error") else "glyph" if precise else "measure"
+        style = "glyph" if precise else "measure"
         result.append({"id": annotation["id"], "measure": measure, "style": style, "message": annotation["message"],
             "bbox": box, "glyphs": [{"bbox": m["bbox"], "commands": m["commands"]} for m in selected]})
     return result

@@ -42,6 +42,8 @@ FAST_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 PASSWORD = "quiet-lantern-48"
 PROXIES = (ipaddress.ip_network("172.30.0.10/32"),)
 VALID = {"username": "student01", "display_name": "청음 연습생", "password": PASSWORD, "age_over_14":True}
+from .account_consents import POLICIES
+VALID['consents'] = {k:{'version':v['version'],'accepted':k != 'telemetry'} for k,v in POLICIES.items()}
 User = get_user_model()
 
 

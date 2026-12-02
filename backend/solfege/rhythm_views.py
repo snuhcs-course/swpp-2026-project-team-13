@@ -1,5 +1,6 @@
 import hashlib
 import json
+from datetime import datetime
 from functools import lru_cache
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -12,7 +13,7 @@ from .errors import ContractError
 from .features import FeatureError
 from .features.registration import ensure_question_analysis
 from .idempotency import run_idempotent
-from .models import QuestionVersion, RhythmPlay
+from .models import QuestionVersion, RhythmPlay, UserProfile
 from .rhythm import digest
 from .rhythm_records import validate_record
 
@@ -55,6 +56,14 @@ def plays(request):
     def operation():
         # Serialize with account deletion; the row cascades without PROTECT references to the user.
         get_object_or_404(get_user_model().objects.select_for_update(), pk=request.user.pk)
+        from .account_consents import telemetry_granted_at
+        UserProfile.objects.get_or_create(user=request.user)
+        UserProfile.objects.select_for_update().get(user=request.user)
+        granted_at = telemetry_granted_at(request.user)
+        if granted_at is None:
+            raise ContractError('TELEMETRY_CONSENT_REQUIRED', '분석 기록 전송에 동의하지 않았어요. 게임은 계속 이용할 수 있어요.', 403)
+        if datetime.fromisoformat(request.data['started_at'].replace('Z','+00:00')) < granted_at:
+            raise ContractError('TELEMETRY_BEFORE_CONSENT', '동의하기 전의 풀이 기록은 전송하지 않아요.', 403)
         fingerprint = digest(request.data)
         old = RhythmPlay.objects.filter(user=request.user, client_play_id=request.data["client_play_id"]).first()
         if old:
