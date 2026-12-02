@@ -14,6 +14,25 @@ from .views import new_job
 ZONE = ZoneInfo('Asia/Seoul')
 
 
+def load_tests(loader, suite, pattern):
+    # The workflow already runs this module explicitly before the full bank and
+    # auth suite. Include the new service contracts in that fast entry point.
+    # Normal discovery supplies a pattern and discovers each module once itself.
+    if pattern is None:
+        from . import tests_attempt_lifecycle, tests_service_consents, tests_single_call
+        for module in (tests_attempt_lifecycle, tests_service_consents, tests_single_call):
+            suite.addTests(loader.loadTestsFromModule(module))
+        # Run the three affected legacy regressions here too, before waiting
+        # for full catalog/auth discovery. Normal discovery still runs all tests.
+        for name in (
+            'solfege.test_signup.SignupValidationTests.test_unsupported_media_type_and_method',
+            'solfege.tests_level_test.LevelTestTests.test_high_scores_unlock_harder_stages_and_finish_places_once',
+            'solfege.tests_practice.PracticeFlowTests.test_exam_and_legacy_requests_still_enqueue_ai',
+        ):
+            suite.addTests(loader.loadTestsFromName(name))
+    return suite
+
+
 class AccountFixture(TestCase):
     def setUp(self):
         self.user = get_user_model().objects.create_user(username='account-service-learner')
@@ -38,7 +57,9 @@ class AccountFixture(TestCase):
             grading_version='ai-melodic-v3',model='fixture',reasoning_effort='medium',prompt_version='fixture',prompt_text='fixture',
             consent_snapshot=consent or {})
         GradingJob.objects.filter(pk=job.pk).update(updated_at=at)
-        attempt.current_job=job; attempt.save(update_fields=['current_job']); job.refresh_from_db()
+        attempt.current_job=job
+        if status=='completed': attempt.exam_result_viewed_at=at
+        attempt.save(update_fields=['current_job','exam_result_viewed_at']); job.refresh_from_db()
         return job
 
 
@@ -118,7 +139,8 @@ class ActivityTests(AccountFixture):
         self.assertEqual(data['monthly'],{'exam_count':1,'practice_count':0,'active_days':1})
         self.assertEqual(data['weekly'],{'exam_count':1,'practice_count':1,'active_days':2})
         self.assertEqual(data['week_start'],'2026-11-30'); self.assertEqual(data['week_end'],'2026-12-06')
-        self.assertEqual(len(data['records']),3)
+        self.assertEqual(len(data['records']),2)
+        self.assertNotIn(str(pending.pk),{r['id'] for r in data['records']},'Unresolved Exam stays outside history')
         self.assertNotIn(str(stranger.pk),{r['id'] for r in data['records']})
         self.assertEqual(next(r for r in data['records'] if r['id']==str(exam.pk))['question_id'],str(self.version.question_id))
 

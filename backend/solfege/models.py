@@ -42,6 +42,18 @@ class UserProfile(models.Model):
     ai_consented_at = models.DateTimeField(null=True, blank=True)
     age_confirmed_at = models.DateTimeField(null=True, blank=True)
 
+
+class AccountConsent(models.Model):
+    """Explicit choices, including refusal/withdrawal; never inferred from login."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='service_consents')
+    kind = models.CharField(max_length=20, choices=[('terms','terms'),('privacy','privacy'),('telemetry','telemetry')])
+    version = models.CharField(max_length=80)
+    accepted = models.BooleanField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['user','kind','-id'], name='consent_user_kind_latest')]
+
 class Question(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     order = models.PositiveIntegerField(default=0)
@@ -111,6 +123,7 @@ class Attempt(models.Model):
     started_at = models.DateTimeField(null=True)
     recommended_end_at = models.DateTimeField(null=True)
     submitted_at = models.DateTimeField(null=True)
+    exam_result_viewed_at = models.DateTimeField(null=True, blank=True)
     submitted_answer = models.ForeignKey("Answer", null=True, on_delete=models.PROTECT, related_name="submitted_for")
     current_job = models.ForeignKey("GradingJob", null=True, on_delete=models.PROTECT, related_name="current_for")
     # Old attempts stay unrated. Freeze the score and policy for each new exam.

@@ -2,6 +2,7 @@ import copy
 import io
 import json
 import uuid
+from datetime import datetime, timedelta
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
@@ -20,9 +21,15 @@ class RhythmAPITests(TestCase):
         call_command("seed_questions", stdout=io.StringIO())
         cls.user = get_user_model().objects.create_user(username="rhythm-learner")
         cls.other = get_user_model().objects.create_user(username="rhythm-other")
+        from .account_consents import POLICIES, save_choices
+        save_choices(cls.user, {k:{'version':v['version'],'accepted':True} for k,v in POLICIES.items()})
         cls.token = Token.objects.create(user=cls.user)
         data = (settings.CONTENT_ROOT / "rhythm-puzzle-v1.json").read_bytes()
         cls.catalog, cls.sha = json.loads(data), digest_bytes(data)
+        from .models import AccountConsent
+        # The fixture round was played after the learner explicitly opted in.
+        before=datetime.fromisoformat(record_for(cls.catalog,cls.sha)['started_at'].replace('Z','+00:00'))-timedelta(seconds=1)
+        AccountConsent.objects.filter(user=cls.user).update(created_at=before)
 
     def setUp(self):
         self.client = APIClient()
@@ -32,6 +39,14 @@ class RhythmAPITests(TestCase):
 
     def send(self, key=None):
         return self.client.post(self.url, self.payload, format="json", HTTP_IDEMPOTENCY_KEY=key or self.payload["client_play_id"])
+
+    def test_refusal_and_pre_consent_rounds_are_never_stored(self):
+        from .account_consents import POLICIES, save_choices
+        save_choices(self.user,{'telemetry':{'version':POLICIES['telemetry']['version'],'accepted':False}})
+        self.assertEqual(self.send().data['error']['code'],'TELEMETRY_CONSENT_REQUIRED')
+        save_choices(self.user,{'telemetry':{'version':POLICIES['telemetry']['version'],'accepted':True}})
+        self.assertEqual(self.send().data['error']['code'],'TELEMETRY_BEFORE_CONSENT')
+        self.assertFalse(RhythmPlay.objects.exists())
 
     def test_saves_verified_feature_snapshot_without_any_ai_job(self):
         before = GradingJob.objects.count()

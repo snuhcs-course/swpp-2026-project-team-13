@@ -42,6 +42,8 @@ FAST_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
 PASSWORD = "quiet-lantern-48"
 PROXIES = (ipaddress.ip_network("172.30.0.10/32"),)
 VALID = {"username": "student01", "display_name": "청음 연습생", "password": PASSWORD, "age_over_14":True}
+from .account_consents import POLICIES
+VALID['consents'] = {k:{'version':v['version'],'accepted':k != 'telemetry'} for k,v in POLICIES.items()}
 User = get_user_model()
 
 
@@ -302,7 +304,9 @@ class SignupValidationTests(ErrorAssertions, TestCase):
         self.assertFalse(User.objects.get().check_password(password.strip()))
 
     def test_unsupported_media_type_and_method(self):
-        self.assert_error(self.client.post(SIGNUP, VALID), 415, "UNSUPPORTED_MEDIA_TYPE")
+        # Multipart itself is unsupported; its encoder cannot represent the
+        # nested JSON consents. Send flat fields so the request reaches the API.
+        self.assert_error(self.client.post(SIGNUP, without("consents")), 415, "UNSUPPORTED_MEDIA_TYPE")
         self.assert_error(self.client.generic("POST", SIGNUP, json.dumps(VALID), content_type="text/plain"), 415, "UNSUPPORTED_MEDIA_TYPE")
         self.assert_error(self.client.generic("POST", SIGNUP, json.dumps(VALID), content_type=""), 415, "UNSUPPORTED_MEDIA_TYPE")
         self.assert_error(self.client.get(SIGNUP), 405, "METHOD_NOT_ALLOWED")

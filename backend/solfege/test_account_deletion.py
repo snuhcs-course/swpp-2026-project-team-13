@@ -123,6 +123,7 @@ class SelfAssessmentDeletionTests(AccountFlow, TemporaryMedia, TestCase):
         self.assert_owns_nothing(user_id)
 
 
+@override_settings(ACCOUNT_ENFORCE_SIGNUP_CONSENT=False)
 class AccountDeletionTests(AccountFlow, TemporaryMedia, TestCase):
     @classmethod
     def setUpTestData(cls):

@@ -9,7 +9,7 @@ from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase, override_settings
 from django.conf import settings
 from django.utils import timezone
-from .coaching import freeze_for_job, generate_coach
+from .coaching import freeze_for_job, attach_single_call_coach
 from .models import Answer, Attempt, GradingJob, Question, QuestionVersion
 from .reference_marks import note_map, reference_marks
 
@@ -45,34 +45,30 @@ class CoachingHistoryTests(TestCase):
         self.attempt()
         self.assertEqual(freeze_for_job(current, answer), frozen)
 
-    @override_settings(OPENROUTER_API_KEY="test-only")
-    def test_failed_or_invalid_coaching_keeps_current_grade_and_stores_fallback(self):
-        result = {"score": 80, "feedback": {"summary": "Original grading facts", "recommendations": []},
-                  "annotations": [{"type": "pitch_error", "measure": 1}]}
-        job = SimpleNamespace(coaching={"prompt_version": "b3-test", "prompt_text": "test", "history": {"available": False, "records": []}},
-                              model="test", reasoning_effort="medium")
-        original = copy.deepcopy(result)
-        for failure in (subprocess.TimeoutExpired("test", 1), ValueError("invalid JSON")):
-            with self.subTest(failure=failure), patch("subprocess.run", side_effect=failure):
-                feedback, meta = generate_coach(job, result, "<score-partwise/>", "unused", time.monotonic()+20)
-                self.assertEqual(meta["status"], "fallback")
-                self.assertFalse(feedback["coach"]["history_used"])
-                self.assertEqual(result, original)
+    def test_invalid_coaching_keeps_current_grade_without_any_provider_call(self):
+        result={'score':80,'feedback':{'summary':'Original grading facts','recommendations':[]},
+                'annotations':[{'type':'pitch_error','measure':1}]}
+        job=SimpleNamespace(coaching={'prompt_version':'fixture','history':{'available':False,'records':[]}})
+        original=copy.deepcopy(result)
+        for bad in (None, {}, {'headline':'x'*1000}):
+            with patch('subprocess.run') as provider:
+                feedback,meta=attach_single_call_coach(job,result,bad)
+                provider.assert_not_called()
+            self.assertEqual(meta['status'],'fallback')
+            self.assertFalse(feedback['coach']['history_used'])
+            self.assertEqual(result,original)
 
-    @override_settings(OPENROUTER_API_KEY="test-only")
-    def test_successful_short_coach_and_provider_audit(self):
-        result = {"score": 80, "feedback": {"summary": "Original", "recommendations": []},
-                  "annotations": [{"type": "pitch_error", "measure": 1}]}
-        coach = {"headline": "1마디의 첫 음을 확인해보세요.", "detail": "", "kind": "observation", "scope": "current", "history_used": False,
-                 "evidence": [{"measure": 1, "reason": "음정 차이"}], "history_evidence_ids": [], "evidence_warning": []}
-        response = {"response": {"id": "coach-response", "usage": {"cost": 0.01}, "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(coach)}}]}}
-        job = SimpleNamespace(coaching={"prompt_version": "b3-test", "prompt_text": "frozen", "history": {"available": False, "records": []}}, model="test", reasoning_effort="medium")
-        with patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, json.dumps(response), "")):
-            feedback, meta = generate_coach(job, result, "<score-partwise/>", "unused", time.monotonic()+20)
-        self.assertEqual(feedback["coach"]["headline"], coach["headline"])
-        self.assertEqual(meta["provider_request_id"], "coach-response")
-        self.assertEqual(meta["status"], "completed")
-        self.assertEqual(feedback["summary"], "Original")
+    def test_successful_short_coach_replaces_verbose_display_summary(self):
+        result={'score':80,'feedback':{'summary':'Original long explanation','recommendations':[]},
+                'annotations':[{'type':'pitch_error','measure':1}]}
+        coach={'headline':'1마디의 첫 음을 확인해 보세요.','detail':'','kind':'observation',
+               'scope':'current','history_used':False,'evidence':[{'measure':1,'reason':'음정 차이'}],
+               'history_evidence_ids':[],'evidence_warning':[]}
+        job=SimpleNamespace(coaching={'prompt_version':'fixture','history':{'available':False,'records':[]}})
+        feedback,meta=attach_single_call_coach(job,result,coach)
+        self.assertEqual(feedback['summary'],coach['headline'])
+        self.assertEqual(meta['status'],'completed')
+        self.assertEqual(meta['provider_calls'],1)
 
 
 class ReferenceMarkTests(SimpleTestCase):
@@ -88,7 +84,7 @@ class ReferenceMarkTests(SimpleTestCase):
         job.grading_version = "ai-melodic-v2"
         self.assertEqual(reference_marks(job)[0]["style"], "measure")
         job.grading_version = "ai-melodic-v3"
-        for change, style in (({"note_index": 128}, "measure"), ({"type": "extra_note"}, "measure"), ({"type": "rhythm_error"}, "underline")):
+        for change, style in (({"note_index": 128}, "measure"), ({"type": "extra_note"}, "measure"), ({"type": "rhythm_error"}, "glyph")):
             job.annotations = [{**annotation, **change}]
             self.assertEqual(reference_marks(job)[0]["style"], style)
         for kind in ("recognition_uncertain", "notation_suggestion"):

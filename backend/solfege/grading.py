@@ -2,7 +2,6 @@ import base64
 import json
 import subprocess
 import sys
-import time
 import zipfile
 from datetime import timedelta
 from django.conf import settings
@@ -28,7 +27,6 @@ def claim_job():
         return job
 
 def execute_job(job):
-    deadline = time.monotonic() + job.timeout_seconds
     updates = {"updated_at": timezone.now()}
     try:
         from .ai_consent import VERSION
@@ -42,8 +40,14 @@ def execute_job(job):
                 image = base64.b64encode(source.read()).decode("ascii")
             with zipfile.ZipFile(settings.CONTENT_ROOT / job.attempt.question_version.main_path) as archive:
                 reference = archive.read("score.xml").decode("utf-8")
-            schema = schema_for_version(job.grading_version)
+            unified = (job.coaching or {}).get('pipeline') == 'single-call-v1'
+            validation_version = 'ai-melodic-v4' if unified else job.grading_version
+            schema = schema_for_version(validation_version)
             payload = {"model": job.model, "reasoning": {"effort": job.reasoning_effort}, "max_tokens": job.max_output_tokens, "provider": {"require_parameters": True}, "response_format": {"type": "json_schema", "json_schema": {"name": "solfege_assessment", "strict": True, "schema": schema}}, "messages": [{"role": "system", "content": job.prompt_text}, {"role": "user", "content": [{"type": "text", "text": "정답 MusicXML (비교 기준):\n" + reference}, {"type": "image_url", "image_url": {"url": "data:image/png;base64," + image, "detail": "high"}}]}]}
+            if unified:
+                from .coaching import prompt_history
+                payload['messages'][1]['content'].append({'type':'text', 'text':json.dumps(
+                    {'coaching_context':{'history':prompt_history(job.coaching)}}, ensure_ascii=False)})
             child = subprocess.run([sys.executable, "-m", "solfege.provider"], input=json.dumps({"key": settings.OPENROUTER_API_KEY, "timeout": job.timeout_seconds, "payload": payload}), text=True, encoding="utf-8", capture_output=True, timeout=job.timeout_seconds, cwd=settings.BASE_DIR, check=True)
             transport = json.loads(child.stdout)
             if "error_code" in transport:
@@ -54,13 +58,15 @@ def execute_job(job):
                 choice = response["choices"][0]
                 if choice.get("finish_reason") != "stop" or choice["message"].get("refusal"):
                     raise ValueError("incomplete or refused response")
-                result = validate_result_for_version(json.loads(choice["message"]["content"]), job.attempt.question_snapshot["sheet_layout"], job.grading_version)
+                raw_result = json.loads(choice['message']['content'])
+                result = validate_result_for_version(raw_result, job.attempt.question_snapshot['sheet_layout'], validation_version)
                 updates.update(status=result["status"], stage="done" if result["status"] == "completed" else "recognizing", score=result["score"], pitch_accuracy=result["pitch_accuracy"], rhythm_accuracy=result["rhythm_accuracy"], feedback=result["feedback"], annotations=result["annotations"], recognized_musicxml=result["recognized_musicxml"], error_observations=build_error_observations(result, job.attempt.feature_analysis_id))
-                if result["status"] == "completed" and job.coaching:
-                    from .coaching import generate_coach
-                    GradingJob.objects.filter(id=job.id, status="processing").update(stage="feedback")
-                    feedback, coaching = generate_coach(job, result, reference, image, deadline)
-                    updates.update(feedback=feedback, coaching=coaching)
+                from .coaching import attach_single_call_coach
+                raw_feedback = raw_result.get('feedback')
+                candidate = raw_feedback.get('coach') if isinstance(raw_feedback,dict) else None
+                feedback, coaching = attach_single_call_coach(job, result, candidate)
+                updates.update(feedback=feedback, coaching=coaching)
+
     except subprocess.TimeoutExpired:
         updates.update(status="failed", failure={"code": "RECOGNITION_TIMEOUT", "message": "AI 평가 시간이 초과되었습니다. 제출한 답안은 보관되어 있습니다.", "retryable": True})
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError, TypeError, zipfile.BadZipFile):

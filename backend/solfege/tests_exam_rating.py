@@ -92,7 +92,7 @@ class ExamRatingTests(TestCase):
         self.assertEqual(started['started_at'],repeated['started_at'])
         self.assertEqual(started['recommended_end_at'],repeated['recommended_end_at'])
 
-    def test_queued_processing_and_failed_grading_block_until_completed(self):
+    def test_unresolved_exam_blocks_until_completed_result_is_viewed(self):
         attempt,job=self.job()
         other=current_versions('exam').exclude(question_id=attempt.question_version.question_id).first()
         for status in ['queued','processing','failed']:
@@ -102,6 +102,9 @@ class ExamRatingTests(TestCase):
             self.assertEqual(self.create(other).data['error']['code'],'EXAM_ALREADY_ACTIVE')
         job.status='processing'; job.save(update_fields=['status'])
         self.assertEqual(finish_job(job,{'status':'completed','score':0}),1)
+        self.assertEqual(offer_for(self.user)['active_attempt_id'],str(attempt.id))
+        ack=self.client.post(f'/api/v1/attempts/{attempt.id}/result-viewed/',{'job_id':str(job.id)},format='json')
+        self.assertEqual(ack.status_code,200,ack.data)
         offer=offer_for(self.user)
         self.assertNotIn('active_attempt_id',offer)
         self.assertEqual(offer['rating']['completed'],1)

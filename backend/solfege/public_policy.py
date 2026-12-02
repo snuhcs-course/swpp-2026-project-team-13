@@ -7,7 +7,7 @@ from django.shortcuts import render
 
 
 def document(request, name):
-    if name not in ('privacy','terms'):
+    if name not in ('privacy','privacy-v2','terms'):
         raise Http404
     try:
         info=json.loads((settings.POLICY_ROOT/'service-information.json').read_text(encoding='utf-8'))
@@ -21,7 +21,7 @@ def document(request, name):
     if not ready:
         response=HttpResponse('정책 문서를 준비하고 있습니다.',status=503,content_type='text/plain; charset=utf-8')
     else:
-        response=render(request,'solfege/policy.html',{'info':info,'title':'개인정보처리방침' if name=='privacy' else '이용약관','body':body})
+        response=render(request,'solfege/policy.html',{'info':info,'title':'개인정보처리방침' if name.startswith('privacy') else '이용약관','body':body})
     response['Cache-Control']='no-store'
     response['X-Content-Type-Options']='nosniff'
     response['Content-Security-Policy']="default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'"
