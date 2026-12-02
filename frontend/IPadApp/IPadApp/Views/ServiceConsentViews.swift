@@ -14,7 +14,7 @@ struct ConsentChecklist: View {
 
     var body: some View {
         VStack(alignment:.leading,spacing:0) {
-            row(title:"전체 동의",detail:"선택 항목까지 모두 동의해요. 하나씩 고를 수도 있어요.",tag:nil,checked:allChecked,
+            row(title:"전체 동의",detail:nil,tag:nil,checked:allChecked,
                 bold:true,identifier:"signup-consent-all") {
                 let value = !allChecked
                 for item in rows where state.isAccepted(item.kind) != value { state.toggle(item.kind) }
