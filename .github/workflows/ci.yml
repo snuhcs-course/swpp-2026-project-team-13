@@ -1,8 +1,12 @@
 name: CI
 
 on:
+  # A branch with an open PR is checked once, by its pull_request run. Pushes run only
+  # on main and on audio diagnostic branches; any other branch can be run by hand.
   push:
+    branches: [main, 'diagnostics/audio-**']
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -147,9 +151,8 @@ jobs:
         id: prepare
         with:
           cache-scope: device
-      # Export a compiled device app before tests; failures remain visible and required.
+      # Export a compiled device app before tests on every run, PRs included; failures remain visible and required.
       - name: Build unsigned iPad app for Windows installation
-        if: github.event_name == 'push'
         run: >-
           xcodebuild -quiet -project frontend/IPadApp/IPadApp.xcodeproj
           -scheme IPadApp -configuration Debug -sdk iphoneos
@@ -158,12 +161,10 @@ jobs:
           ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
           ENABLE_DEBUG_DYLIB=NO ENABLE_PREVIEWS=NO build
       - name: Verify device architecture and package IPA
-        if: github.event_name == 'push'
         run: |
           xcrun lipo "build/Device/Build/Products/Debug-iphoneos/IPadApp.app/IPadApp" -verify_arch arm64
           python3 scripts/package-ipad.py --app build/Device/Build/Products/Debug-iphoneos/IPadApp.app
       - name: Upload iPad installation package
-        if: github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
           name: solfege-iPad-install
