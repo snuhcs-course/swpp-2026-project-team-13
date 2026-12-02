@@ -82,7 +82,8 @@ struct ExamResultView: View {
     }
     private var header: some View {
         ZStack {
-            Text("시험 결과").font(.system(size:22,weight:.bold)).foregroundStyle(SolfegeTheme.ink)
+            Text("시험 결과").font(.system(size:22,weight:.bold)).foregroundStyle(SolfegeTheme.ink).lineLimit(1)
+                .padding(.horizontal,BackNavigationMetrics.titleInset)
             HStack {
                 BackNavigationButton(title:model.resultFromHistory ? "연습 기록" : "홈",identifier:"result-leave") { stop(release:true); model.navigate(model.resultLibraryScreen) }
                 Spacer()

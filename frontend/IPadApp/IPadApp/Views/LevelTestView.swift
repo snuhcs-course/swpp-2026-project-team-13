@@ -89,9 +89,9 @@ private struct LevelTestHeader: View {
     var body: some View {
         HStack {
             BackNavigationButton(title:"홈",identifier:"level-test-home",action:home)
-                .frame(width:140, alignment:.leading)
+                .frame(minWidth:140, alignment:.leading)
             Spacer()
-            Text(title).font(.system(size:20, weight:.bold)).accessibilityAddTraits(.isHeader)
+            Text(title).font(.system(size:20, weight:.bold)).lineLimit(1).accessibilityAddTraits(.isHeader)
             Spacer()
             Color.clear.frame(width:140, height:1)
         }

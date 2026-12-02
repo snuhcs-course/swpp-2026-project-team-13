@@ -27,32 +27,48 @@ struct WaveMark: View {
 }
 /// The one top-left back control: a borderless chevron and the real destination's name,
 /// like Practice's "< 홈". Screens keep their own destination titles.
+/// The label is never compressed into "…": it always takes its full width and wins over
+/// neighbouring titles, which shorten first.
 struct BackNavigationButton: View {
     let title: String
     var identifier: String? = nil
+    var accessibilityLabel: String? = nil
     let action: () -> Void
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
-                Text(title).font(.system(size: 16)).lineLimit(1)
-            }
-            .foregroundStyle(SolfegeTheme.violet)
-            .frame(minHeight: 44).contentShape(Rectangle())
+        Button(action: action) { BackNavigationLabel(title: title) }
+            .buttonStyle(BorderlessBackStyle())
+            .fixedSize(horizontal: true, vertical: false)
+            .layoutPriority(1)
+            .accessibilityLabel(accessibilityLabel ?? title + "(으)로 돌아가기")
+            .modifier(OptionalIdentifier(identifier: identifier))
+    }
+}
+/// The chevron and destination name, sized to the whole title.
+struct BackNavigationLabel: View {
+    let title: String
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
+            Text(title).font(.system(size: 16)).lineLimit(1)
         }
-        .buttonStyle(BorderlessBackStyle())
-        .accessibilityLabel(title + "(으)로 돌아가기")
-        .modifier(OptionalIdentifier(identifier: identifier))
+        .fixedSize(horizontal: true, vertical: false)
+        .foregroundStyle(SolfegeTheme.violet)
+        .frame(minHeight: 44).contentShape(Rectangle())
     }
 }
 /// Toolbar items get the same look without a second, bordered bar button.
+/// Room a centred header title leaves on each side for the back button, so a long title
+/// shortens instead of running under "< 난이도 선택".
+enum BackNavigationMetrics {
+    static let titleInset: CGFloat = 140
+}
 struct BorderlessBackStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(!enabled ? 0.4 : configuration.isPressed ? 0.55 : 1)
     }
 }
-private struct OptionalIdentifier: ViewModifier {
+struct OptionalIdentifier: ViewModifier {
     let identifier: String?
     func body(content: Content) -> some View {
         if let identifier { content.accessibilityIdentifier(identifier) } else { content }

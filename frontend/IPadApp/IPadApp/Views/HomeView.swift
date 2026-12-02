@@ -89,7 +89,8 @@ struct HomeView: View {
     private var navigation: some View {
         ZStack {
             Text(classical ? "클래식 · \(model.selectedComposer ?? "전체")" : model.selectedPracticeLevel.map { "Practice · \($0.title)" } ?? "Practice")
-                .font(.system(size: 22, weight: .bold)).accessibilityAddTraits(.isHeader)
+                .font(.system(size: 22, weight: .bold)).lineLimit(1).accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, BackNavigationMetrics.titleInset)
             HStack {
                 BackNavigationButton(title: classical ? "작곡가 선택" : "난이도 선택", identifier: "practice-bank-back") {
                     if classical { model.selectedComposer=nil } else { model.navigate(.practiceLevels) }
