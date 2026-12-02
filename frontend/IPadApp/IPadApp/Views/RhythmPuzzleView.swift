@@ -33,7 +33,8 @@ struct RhythmPuzzleView: View {
                             }
                             Button(action:back) { Image(systemName:"xmark").frame(width:44,height:44) }.accessibilityLabel("뒤로가기")
                         }
-                        if game.page == .setup { if let stage { stageStart(stage) } else { setup } }
+                        // Daily Training goes straight into its set; the difficulty chooser would only flash while it loads.
+                        if game.page == .setup { if let stage { stageStart(stage) } else if daily != nil { Color.clear.frame(height:1) } else { setup } }
                         else if game.page == .summary { summary }
                         else if let round = game.round, let draft = game.draft {
                             // The board sits in the middle of the space under the title, so a 4:3
@@ -46,6 +47,8 @@ struct RhythmPuzzleView: View {
                     }.padding(24).frame(maxWidth:1100).frame(maxWidth:.infinity)
                         .frame(minHeight:geometry.size.height,alignment:.top)
                 }
+                // Scrolls only when a small screen or large text cannot fit the board and its buttons.
+                .scrollBounceBehavior(.basedOnSize)
                 if let id = dragId, let tile = game.tiles[id], let round = game.round {
                     RhythmTileFace(tile:tile,pulse:round.pulse,unitWidth:100*min(1.2,(min(1100,geometry.size.width)-76)/CGFloat(100*(round.totalDuration/round.pulse).value+112))).frame(height:100)
                         .shadow(color:.black.opacity(0.18),radius:14,y:10)
@@ -99,7 +102,7 @@ struct RhythmPuzzleView: View {
                 VStack(spacing: 18) {
                     Text("준비되면 이어서 해요").font(.title3.bold())
                     Button("계속하기") { stage?.activity(true); game.continueAfterTutorial() }.buttonStyle(PrimaryButton())
-                }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.regularMaterial)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity).background(.regularMaterial, ignoresSafeAreaEdges: .all)
             }
         }
         .alert(confirmingExit ? "게임 종료" : confirmingReveal ? "정답을 볼까요?" : "확인이 필요해요",
@@ -227,14 +230,14 @@ struct RhythmPuzzleView: View {
                     .accessibilityLabel("타이 연결").help("타이 연결")
                     .accessibilityValue(game.tieMode ? "연결할 두 조각을 선택" : "꺼짐")
                 if game.awaitingStart {
-                    Button("시작") { stage?.activity(true); game.startPreparedRound() }.buttonStyle(PrimaryButton()).frame(width: 150)
+                    Button("시작") { stage?.activity(true); game.startPreparedRound() }.buttonStyle(PrimaryButton(minWidth: 102))
                         .accessibilityIdentifier("rhythm-start")
                 } else if draft.finished, let daily, lastRound { DailyNextButton(nextTitle:daily.nextTitle,compact:false) { game.close(); daily.next() } }
                 else if draft.finished, let stage {
-                    Button(stage.nextTitle,action:stage.next).buttonStyle(PrimaryButton()).frame(width:150).accessibilityIdentifier("drill-stage-next")
+                    Button(stage.nextTitle,action:stage.next).buttonStyle(PrimaryButton(minWidth: 102)).accessibilityIdentifier("drill-stage-next")
                 }
                 else if draft.finished { Button(draft.index+1 == draft.setIds.count ? "결과 보기" : "다음") { game.next() }.buttonStyle(PrimaryButton()) }
-                else { Button("제출") { game.submit() }.buttonStyle(PrimaryButton()).frame(width:150).disabled(!game.canSubmit) }
+                else { Button("제출") { game.submit() }.buttonStyle(PrimaryButton(minWidth: 102)).disabled(!game.canSubmit) }
             }.padding(.top,6)
         }
     }

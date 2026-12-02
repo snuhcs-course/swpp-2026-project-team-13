@@ -187,6 +187,10 @@ struct PlaybackPlan: Codable, Equatable {
             countIn:CountInPlayback(measures:1,beforeStepOrders:[1,11],beatsPerMeasure:meter.numerator,beatUnit:meter.denominator,
                 accentVelocity:110,velocity:70,profileId:"sori-click-v1"),tempo:selected)
     }
+    /// Every question's key scale plays at this quarter-note tempo, apart from the question's
+    /// own tempo (which still sets the melody and the difficulty). The scale assets are mostly
+    /// eighth notes in every meter, so one quarter BPM keeps the same note pace everywhere.
+    static let scaleQuarterBpm: Double = 80
     func nominalDurationSeconds(meter: TimeSignature) -> Double {
         let bars = scale.toMeasure-scale.fromMeasure+1 + steps.reduce(0) { $0+$1.toMeasure-$1.fromMeasure+1 }
         let countTicks = (countIn?.totalTicks ?? 0) * (countIn?.beforeStepOrders.count ?? 0)

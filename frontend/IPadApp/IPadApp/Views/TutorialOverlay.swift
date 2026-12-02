@@ -30,6 +30,17 @@ struct TutorialHelpButton: View {
         }.buttonStyle(.plain).foregroundStyle(SolfegeTheme.violet).accessibilityLabel(label)
     }
 }
+/// Tutorial copy marks only its key actions and words with **…**. Those runs are drawn
+/// bold in the accent colour; the rest of the sentence keeps the normal ink.
+enum TutorialRichText {
+    static func text(_ source: String, accent: Color = SolfegeTheme.deepViolet) -> Text {
+        guard var value = try? AttributedString(markdown: source, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return Text(source) }
+        for run in value.runs where run.inlinePresentationIntent?.contains(.stronglyEmphasized) == true {
+            value[run.range].foregroundColor = accent
+        }
+        return Text(value)
+    }
+}
 struct TutorialStep {
     let target: TutorialTarget
     let title: String
@@ -48,40 +59,40 @@ extension TutorialKind {
     var steps: [TutorialStep] {
         switch self {
         case .echoDragon: return [
-            .init(target: .start, title: "먼저 들어볼까요?", message: "시작을 누르면 드래곤이 노래해요.\n두 음 사이의 간격을 들어보세요."),
-            .init(target: .replay, title: "다시 들어도 괜찮아요", message: "간격이 헷갈리면 여러 번 다시 들어보세요."),
-            .init(target: .firstKey, title: "다른 음높이에서 따라해요", message: "표시된 건반부터 눌러요.\n누른 건반은 색이 바뀌어요."),
-            .init(target: .keyboard, title: "같은 음정으로 답해요", message: "드래곤과 같은 음정으로\n두 번째 음을 눌러요."),
-            .init(target: .submit, title: "드래곤에게 답해볼까요?", message: "제출을 눌러서 드래곤의 반응을 확인해보세요.")
+            .init(target: .start, title: "먼저 들어볼까요?", message: "**시작**을 누르면 드래곤이 노래해요.\n두 음 사이의 **간격**을 들어보세요."),
+            .init(target: .replay, title: "다시 들어도 괜찮아요", message: "간격이 헷갈리면 여러 번 **다시 들어**보세요."),
+            .init(target: .firstKey, title: "다른 음높이에서 따라해요", message: "**표시된 건반**부터 눌러요.\n누른 건반은 색이 바뀌어요."),
+            .init(target: .keyboard, title: "같은 음정으로 답해요", message: "드래곤과 **같은 음정**으로\n**두 번째 음**을 눌러요."),
+            .init(target: .submit, title: "드래곤에게 답해볼까요?", message: "**제출**을 눌러서 드래곤의 반응을 확인해보세요.")
         ]
         case .memoryRun: return [
-            .init(target: .start, title: "두 마디를 기억해요", message: "시작을 누르고 선율을 들어보세요.\n두 마디가 연속해서 나와요."),
-            .init(target: .replay, title: "필요하면 다시 들어요", message: "왼쪽은 선율만, 오른쪽은\n예비박과 함께 다시 들어요."),
-            .init(target: .keyboard, title: "들은 음을 채워보세요", message: "건반을 누르면 악보가 순서대로 채워져요.\n들은 음높이를 차례대로 눌러보세요."),
-            .init(target: .notation, title: "입력한 음을 고쳐보세요", message: "되돌리기나 지우개로 고쳐보세요.\n마디를 고르면 그곳부터 다시 입력할 수 있어요."),
-            .init(target: .submit, title: "입력이 끝났다면", message: "제출하고 결과를 확인해요.\n틀렸다면 같은 화면에서 고쳐보세요.")
+            .init(target: .start, title: "두 마디를 기억해요", message: "**시작**을 누르고 선율을 들어보세요.\n**두 마디**가 연속해서 나와요."),
+            .init(target: .replay, title: "필요하면 다시 들어요", message: "왼쪽은 **선율만**, 오른쪽은\n**예비박과 함께** 다시 들어요."),
+            .init(target: .keyboard, title: "들은 음을 채워보세요", message: "**건반**을 누르면 악보가 순서대로 채워져요.\n들은 음높이를 **차례대로** 눌러보세요."),
+            .init(target: .notation, title: "입력한 음을 고쳐보세요", message: "**되돌리기**나 **지우개**로 고쳐보세요.\n**마디**를 고르면 그곳부터 다시 입력할 수 있어요."),
+            .init(target: .submit, title: "입력이 끝났다면", message: "**제출**하고 결과를 확인해요.\n틀렸다면 같은 화면에서 고쳐보세요.")
         ]
         case .rhythmPuzzle: return [
-            .init(target: .start, title: "리듬에 귀를 기울여요", message: "예비박 다음에 두 마디가 나와요.\n리듬의 흐름을 들어보세요."),
-            .init(target: .replay, title: "필요하면 다시 들어요", message: "왼쪽은 선율만, 오른쪽은\n예비박과 함께 다시 들어요."),
+            .init(target: .start, title: "리듬에 귀를 기울여요", message: "**예비박** 다음에 **두 마디**가 나와요.\n리듬의 흐름을 들어보세요."),
+            .init(target: .replay, title: "필요하면 다시 들어요", message: "왼쪽은 **선율만**, 오른쪽은\n**예비박과 함께** 다시 들어요."),
             .init(target: .choices, title: "리듬 조각을 넣어보세요", message: ""),
-            .init(target: .notation, title: "입력된 리듬 조각도 옮길 수 있어요", message: "조각을 터치하면 지워져요.\n드래그해서 다른 칸으로 옮기거나,\n악보 밖으로 끌어내 지울 수도 있어요."),
-            .init(target: .tie, title: "이어지는 음은 타이로", message: "타이를 켜고, 두 조각을 손가락으로 이어줘요."),
-            .init(target: .submit, title: "리듬을 완성했다면", message: "제출하고 결과를 확인해요.\n틀렸다면 고쳐서 다시 도전해 보세요.")
+            .init(target: .notation, title: "입력된 리듬 조각도 옮길 수 있어요", message: "조각을 **터치**하면 지워져요.\n**드래그**해서 다른 칸으로 옮기거나,\n악보 밖으로 끌어내 지울 수도 있어요."),
+            .init(target: .tie, title: "이어지는 음은 타이로", message: "**타이**를 켜고, 두 조각을 손가락으로 **이어**줘요."),
+            .init(target: .submit, title: "리듬을 완성했다면", message: "**제출**하고 결과를 확인해요.\n틀렸다면 고쳐서 다시 도전해 보세요.")
         ]
         case .exam: return Self.writingSteps(mode: .exam)
         }
     }
     static func writingSteps(mode: StudyMode) -> [TutorialStep] {
         [
-            .init(target: .progress, title: "구간별로 들어요", message: "스케일을 들은 뒤,\n표시된 마디 구간을 순서대로 들어요."),
-            .init(target: .timer, title: "남은 필기 시간을 확인해요", message: "각 구간 사이에는 20초의 필기 시간이 주어져요.\n시간이 끝나면 다음 구간으로 넘어가요.\n마지막 1~8마디 재생 후에는 제출 전까지 2분이 주어져요."),
-            .init(target: .tools, title: "쓰고, 고쳐보세요", message: "펜과 지우개를 전환하거나,\n펜 굵기를 변경할 수 있어요.", footnote: "더블 탭으로도 펜/지우개 전환이 가능해요.\n(Apple Pencil Pro 또는 Apple Pencil 2세대)"),
-            .init(target: .notation, title: "들은 선율을 적어요", message: "Apple Pencil로 빈 오선에 악보를 그려요."),
+            .init(target: .progress, title: "구간별로 들어요", message: "**스케일**을 들은 뒤,\n표시된 **마디 구간**을 순서대로 들어요."),
+            .init(target: .timer, title: "남은 필기 시간을 확인해요", message: "각 구간 사이에는 **20초**의 필기 시간이 주어져요.\n시간이 끝나면 다음 구간으로 넘어가요.\n마지막 1~8마디 재생 후에는 제출 전까지 **2분**이 주어져요."),
+            .init(target: .tools, title: "쓰고, 고쳐보세요", message: "**펜**과 **지우개**를 전환하거나,\n**펜 굵기**를 변경할 수 있어요.", footnote: "더블 탭으로도 펜/지우개 전환이 가능해요.\n(Apple Pencil Pro 또는 Apple Pencil 2세대)"),
+            .init(target: .notation, title: "들은 선율을 적어요", message: "**Apple Pencil**로 빈 오선에 악보를 그려요."),
             .init(target: .progress, title: "Practice와 Exam의 차이",
-                  message: "Practice 모드에서는 구간을 터치하면\n해당 구간으로 바로 넘어갈 수 있어요.\nExam 모드에서는 구간을 되돌리거나\n진행을 일시정지할 수 없어요."),
-            .init(target: .next, title: "구간 대기를 건너뛰고 싶다면", message: "일찍 필기를 마쳤다면,\n바로 다음 구간으로 넘어갈 수 있어요."),
-            .init(target: .submit, title: "답안을 제출해요", message: "제출 후에는 답안을 수정할 수 없어요.")
+                  message: "**Practice** 모드에서는 구간을 터치하면\n해당 구간으로 바로 넘어갈 수 있어요.\n**Exam** 모드에서는 구간을 되돌리거나\n진행을 **일시정지할 수 없어요**."),
+            .init(target: .next, title: "구간 대기를 건너뛰고 싶다면", message: "일찍 필기를 마쳤다면,\n바로 **다음 구간**으로 넘어갈 수 있어요."),
+            .init(target: .submit, title: "답안을 제출해요", message: "제출 후에는 답안을 **수정할 수 없어요**.")
         ]
     }
 }
@@ -179,10 +190,10 @@ struct TutorialCoachCard: View {
     private var explanation: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !message.isEmpty {
-                Text(LocalizedStringKey(message)).font(compact ? .system(size: 16) : .body).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
+                TutorialRichText.text(message).font(compact ? .system(size: 16) : .body).lineSpacing(4).fixedSize(horizontal: false, vertical: true)
             }
             if let task {
-                Text(task).font(.subheadline.weight(.semibold)).foregroundStyle(SolfegeTheme.violet)
+                TutorialRichText.text(task, accent: SolfegeTheme.deepViolet).font(.subheadline.weight(.semibold)).foregroundStyle(SolfegeTheme.violet)
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("tutorial-task")
             }
             if let footnote { Text(footnote).font(.caption).foregroundStyle(SolfegeTheme.muted).fixedSize(horizontal: false, vertical: true) }
@@ -233,7 +244,15 @@ struct TutorialCoachCard: View {
                         let layout = TutorialPopupLayout(kind: kind, page: session.page, viewport: proxy.size,
                                                          anchors: anchors.mapValues { proxy[$0] }, largeText: typeSize.isAccessibilitySize)
                         ZStack(alignment: .topLeading) {
-                            SpotlightMask(holes: holes).fill(.black.opacity(0.50), style: FillStyle(eoFill: true)).allowsHitTesting(false)
+                            // The dim reaches under the status bar and home indicator too; the
+                            // holes and the coach keep the game's safe-area coordinates.
+                            let inset = proxy.safeAreaInsets
+                            SpotlightMask(holes: holes.map { $0.offsetBy(dx: inset.leading, dy: inset.top) })
+                                .fill(.black.opacity(0.50), style: FillStyle(eoFill: true))
+                                .frame(width: proxy.size.width + inset.leading + inset.trailing,
+                                       height: proxy.size.height + inset.top + inset.bottom)
+                                .offset(x: -inset.leading, y: -inset.top)
+                                .allowsHitTesting(false)
                             ForEach(holes.indices, id: \.self) { i in
                                 RoundedRectangle(cornerRadius: 12).stroke(.white.opacity(0.9), lineWidth: 2)
                                     .frame(width: holes[i].width, height: holes[i].height).position(x: holes[i].midX, y: holes[i].midY).allowsHitTesting(false)
@@ -257,7 +276,7 @@ struct TutorialCoachCard: View {
         let step = session.page > 0 ? kind.steps[session.page-1] : nil
         let message: String
         if kind == .rhythmPuzzle && session.page == 3 {
-            message = session.didDrag ? "리듬 조각을 **터치하거나 끌어놓아서** 악보를 채워 보세요." : ""
+            message = session.didDrag ? "리듬 조각을 **터치**하거나 **끌어놓아서** 악보를 채워 보세요." : ""
         } else { message = step?.message ?? kind.introduction }
         return TutorialCoachCard(page: session.page, count: kind.steps.count, title: step?.title ?? kind.title, message: message,
                                  task: session.taskCaption, canAdvance: session.canAdvance, compact: compact,

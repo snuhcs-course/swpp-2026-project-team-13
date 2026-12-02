@@ -65,15 +65,20 @@ struct ContentView: View {
                 }
             }
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { backButton }
+                if #available(iOS 26.0, *) {
+                    // The shared borderless back style, without the bar's glass capsule.
+                    ToolbarItem(placement: .topBarLeading) { backButton }.sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .topBarLeading) { backButton }
+                }
                 ToolbarItem(placement: .principal) {
                     // S9 shows the question's title; S16 never reveals which question was recommended.
                     if model.screen == .question, let question = model.selectedQuestion {
-                        Text(model.selectedMode == .exam ? examTitle : question.title)
+                        Text(model.selectedMode == .exam ? examTitle : model.displayTitle(question))
                             .font(.system(size: 22, weight: .bold)).foregroundStyle(SolfegeTheme.ink).accessibilityAddTraits(.isHeader)
                     } else if model.screen == .exam, let attempt = model.session?.attempt {
                         // S11: only Practice names the question; Exam stays anonymous.
-                        Text(attempt.studyMode == .exam ? examTitle : attempt.question.title)
+                        Text(attempt.studyMode == .exam ? examTitle : model.displayTitle(attempt.question))
                             .font(.system(size: 20, weight: .bold)).foregroundStyle(SolfegeTheme.ink).accessibilityAddTraits(.isHeader)
                     }
                 }
@@ -90,15 +95,15 @@ struct ContentView: View {
                          mode: model.session?.attempt.studyMode ?? model.selectedMode, rootHost: true) {
             model.closeWritingTutorial()
         }
-        .alert(model.session?.attempt.studyMode == .practice ? "연습을 저장하고 나갈까요?" : "시험 화면에서 나갈까요?",isPresented:$confirmingAttemptExit) {
+        .alert(model.session?.attempt.studyMode == .practice ? "연습을 그만둘까요?" : "시험 화면에서 나갈까요?",isPresented:$confirmingAttemptExit) {
             Button(model.session?.attempt.studyMode == .practice ? "계속 풀기" : "계속 응시",role:.cancel) {
                 if exitWasPlaying && model.session?.attempt.studyMode == .practice { model.player.resume() }
             }
-            Button(model.session?.attempt.studyMode == .practice ? "저장하고 나가기" : "나가기") {
+            Button("나가기",role:model.session?.attempt.studyMode == .practice ? .destructive : nil) {
                 if !model.leaveWritingScreen(to:exitTarget), exitWasPlaying { model.player.resume() }
             }
         } message: {
-            Text(model.session?.attempt.studyMode == .practice ? "필기와 진행 상황을 저장해요. Practice에서 이어서 풀 수 있어요." : "선택한 시험은 유지돼요. Exam에 다시 들어오면 같은 시험으로 돌아와요.")
+            Text(model.session?.attempt.studyMode == .practice ? "지금 나가면 필기와 진행 상황이 저장되지 않아요. 다음에는 처음부터 다시 풀어야 해요." : "선택한 시험은 유지돼요. Exam에 다시 들어오면 같은 시험으로 돌아와요.")
         }
     }
     // A level-test stage keeps the level test's name on the intro and writing screens.
@@ -125,8 +130,17 @@ struct ContentView: View {
                 exitTarget=screen; exitWasPlaying=model.player.isPlaying
                 if model.session?.attempt.studyMode == .practice { model.player.pause() }
                 confirmingAttemptExit=true
+            } else if model.screen == .exam, model.session?.attempt.studyMode == .practice {
+                // A prepared but unstarted Practice has nothing to lose; leaving still ends it.
+                model.leaveWritingScreen(to:screen)
             } else { model.navigate(screen) }
-        } label: { HStack(spacing: 4) { Image(systemName:"chevron.left"); Text(model.screen == .exam ? "나가기" : title) } }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName:"chevron.left").font(.system(size: 17, weight: .semibold))
+                Text(model.screen == .exam ? "나가기" : title).font(.system(size: 16))
+            }.foregroundStyle(SolfegeTheme.violet).frame(minHeight: 44).contentShape(Rectangle())
+        }
+            .buttonStyle(BorderlessBackStyle())
             .disabled(model.writingTutorialOpen || model.busy || model.drawing.suppressesControls)
     }
 }

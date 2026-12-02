@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var confirmingReset = false
     @State private var didReset = false
     @State private var address = ""
+    @AppStorage(MenuKeySound.enabledKey) private var menuKeySound = true
     var body: some View {
         VStack(spacing:0) {
             AccountPageHeader(title:"설정") { model.navigate(.main) }
@@ -39,9 +40,27 @@ struct SettingsView: View {
                                 ForEach(model.instrumentVoices) { Text($0.title).tag($0.id) }
                             }.labelsHidden().pickerStyle(.menu).tint(SolfegeTheme.muted).accessibilityIdentifier("instrument-voice")
                         }.frame(minHeight:54)
+                        Divider()
+                        // Home and stairs keys only. Answer keyboards in games always sound.
+                        Toggle(isOn:$menuKeySound) {
+                            HStack(spacing:13) {
+                                Image(systemName:"speaker.wave.2").foregroundStyle(SolfegeTheme.muted).frame(width:22)
+                                Text("메뉴 건반 소리").font(.system(size:16))
+                            }
+                        }.tint(SolfegeTheme.violet).frame(minHeight:54).accessibilityIdentifier("menu-key-sound")
                     }
                     AccountGroup {
                         AccountSettingsRow(title:"미니게임 진행 상황 초기화",icon:"arrow.counterclockwise") { confirmingReset=true }
+                    }
+                    // Optional Firebase collection. Off until chosen; turning one off stops it at once.
+                    AccountGroup(title:"선택 정보 수집") {
+                        telemetryToggle("오류·멈춤 진단 정보 보내기",icon:"stethoscope",id:"telemetry-diagnostics",
+                                        isOn:model.telemetryConsent?.diagnostics == true) { model.setTelemetryConsent(diagnostics:$0,usage:model.telemetryConsent?.usage == true) }
+                        Divider()
+                        telemetryToggle("이용 통계와 응답 시간 보내기",icon:"chart.bar",id:"telemetry-usage",
+                                        isOn:model.telemetryConsent?.usage == true) { model.setTelemetryConsent(diagnostics:model.telemetryConsent?.diagnostics == true,usage:$0) }
+                        Divider()
+                        documentRow(.telemetry,icon:"info.circle")
                     }
                     AccountGroup(title:"안내") {
                         documentRow(.terms,icon:"doc.text"); Divider()
@@ -93,15 +112,26 @@ struct SettingsView: View {
             } message: { Text("클리어한 스테이지가 초기화돼요. 연습 기록과 시험 결과는 유지돼요.") }
             .alert("미니게임 진행 상황을 초기화했어요",isPresented:$didReset) { Button("확인",role:.cancel) { } }
     }
+    private func telemetryToggle(_ title:String,icon:String,id:String,isOn:Bool,set:@escaping (Bool) -> Void) -> some View {
+        Toggle(isOn:Binding(get:{isOn},set:set)) {
+            HStack(spacing:13) {
+                Image(systemName:icon).foregroundStyle(SolfegeTheme.muted).frame(width:22)
+                VStack(alignment:.leading,spacing:2) {
+                    Text(title).font(.system(size:16))
+                    Text("선택 · Firebase").font(.system(size:12)).foregroundStyle(SolfegeTheme.muted)
+                }
+            }
+        }.tint(SolfegeTheme.violet).frame(minHeight:54).accessibilityIdentifier(id)
+    }
     private func documentRow(_ value:ServiceDocument,icon:String) -> some View {
         AccountSettingsRow(title:value.title,icon:icon) { document=value }
     }
 }
 
 enum ServiceDocument: String, Identifiable {
-    case terms, privacy, licenses, contact
+    case terms, privacy, licenses, contact, telemetry
     var id: String { rawValue }
-    var title: String { switch self { case .terms:return "이용약관"; case .privacy:return "개인정보처리방침"; case .licenses:return "출처와 라이선스"; case .contact:return "문의·버그 신고" } }
+    var title: String { switch self { case .terms:return "이용약관"; case .privacy:return "개인정보처리방침"; case .licenses:return "출처와 라이선스"; case .contact:return "문의·버그 신고"; case .telemetry:return "선택 정보 수집 안내" } }
 }
 
 struct PolicyInformationView: View {
@@ -112,7 +142,14 @@ struct PolicyInformationView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment:.leading,spacing:24) {
-                    if document == .licenses {
+                    if document == .telemetry {
+                        ForEach(TelemetryConsent.explanation,id:\.title) { section in
+                            VStack(alignment:.leading,spacing:8) {
+                                Text(section.title).font(.headline)
+                                Text(section.body).font(.system(size:15)).lineSpacing(6).fixedSize(horizontal:false,vertical:true)
+                            }
+                        }
+                    } else if document == .licenses {
                         ForEach(["content-attribution-v1","melody-source-license","melody-piano-license","generaluser-license"],id:\.self) { name in
                             if let data=try? Bundled.data(name,ext:"txt"), let text=String(data:data,encoding:.utf8) {
                                 Text(text).font(.system(size:14)).lineSpacing(5).textSelection(.enabled)

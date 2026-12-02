@@ -40,7 +40,7 @@ import SwiftUI
             let attachment=XCTAttachment(image:try XCTUnwrap(renderer.uiImage));attachment.name="classical-filtered-bank-\(Int(size.width))";attachment.lifetime = .keepAlways;add(attachment)
         }
         model.selectedComposer=nil
-        XCTAssertEqual(model.classicalFilter,QuestionFilter())
+        XCTAssertEqual(model.classicalFilter,QuestionFilter.classicalDefault)
     }
     func testDemoClassicalAssetsAndReferencesUseTheExistingRoutes() async throws {
         let api = try DemoExamAPI(outcome:"completed")

@@ -5,11 +5,18 @@ import PencilKit
     enum Screen: String { case main, home, practiceLevels, practiceQuestions, recommendingExam, examSelection, levelTest, question, exam, result, history, profile, settings, minigames, classical, dailyTraining }
     @Published var screen: Screen = .main { didSet { if oldValue != screen { Telemetry.screen(screen.rawValue) } } }
     @Published var profile: UserProfile?
-    @Published var questions: [QuestionSummary] = []
+    @Published var questions: [QuestionSummary] = [] { didSet { practiceNames = PracticeDisplayName.names(for: questions) } }
+    @Published private(set) var practiceNames: [UUID: String] = [:]
+    /// Classical keeps its piece title; general Practice shows "Level N-M".
+    func displayTitle(questionId: UUID, collection: String?, title: String) -> String {
+        collection == "classical" ? title : practiceNames[questionId] ?? title
+    }
+    func displayTitle(_ question: Question) -> String { displayTitle(questionId: question.id, collection: question.collection, title: question.title) }
+    func displayTitle(_ question: QuestionSummary) -> String { displayTitle(questionId: question.id, collection: question.collection, title: question.title) }
     // Each level has its own keys and meters, so a filter never carries over to another level.
-    @Published var selectedPracticeLevel: PracticeLevel? { didSet { if oldValue != selectedPracticeLevel { practiceFilter = QuestionFilter() } } }
-    @Published var practiceFilter = QuestionFilter()
-    @Published var classicalFilter = QuestionFilter()
+    @Published var selectedPracticeLevel: PracticeLevel? { didSet { if oldValue != selectedPracticeLevel { practiceFilter = QuestionFilter.practiceDefault } } }
+    @Published var practiceFilter = QuestionFilter.practiceDefault
+    @Published var classicalFilter = QuestionFilter.classicalDefault
     var completedPracticeQuestionIDs: Set<UUID> {
         Set((questions+classicalQuestions).filter { $0.practiceCompleted == true }.map(\.id)).union(history.filter {
             $0.attempt.studyMode == .practice && $0.attempt.status == "submitted" && $0.selfAssessment?.isCompleted == true
@@ -26,7 +33,7 @@ import PencilKit
     @Published var classicalLoaded = false
     @Published var classicalHasNextPage = false
     private var classicalPage = 0
-    @Published var selectedComposer: String? { didSet { if oldValue != selectedComposer { classicalFilter=QuestionFilter() } } }
+    @Published var selectedComposer: String? { didSet { if oldValue != selectedComposer { classicalFilter=QuestionFilter.classicalDefault } } }
     @Published var selectedQuestion: Question?
     @Published var selectedMode: StudyMode = .practice
     @Published var session: SessionRecord?
@@ -36,6 +43,9 @@ import PencilKit
         resultFromHistory && (session?.attempt.studyMode == .practice ? session?.selfAssessment?.isCompleted == true : true)
     }
     @Published var accountActivity: AccountActivity?
+    // History keeps the month and filter while a record's result is open; an account change resets them.
+    @Published var historyMonth = Date()
+    @Published var historyFilter = "전체"
     @Published var activityLoading = false
     @Published var activityError: String?
     @Published var showingAIConsent = false
@@ -104,6 +114,7 @@ import PencilKit
     private var sessionOnlyToken: (origin: String, token: String)?
     private static let accountUsedKey = "sori.accountUsed"
     private var store: LocalStore?
+    private var launchRestoreDone = false
     private var clock = AdvisoryClock()
     @Published private var saveFailed = false
     var isLocked: Bool { !connected || authenticating || session?.frozen == true || session?.attempt.status != "in_progress" || drawingMissing || saveFailed }
@@ -132,6 +143,15 @@ import PencilKit
     func canOpenHistoryRecord(_ record: SessionRecord) -> Bool {
         !record.canResumePractice || record.id == practiceResumeId
     }
+    /// An Exam that is being written, graded, retried or whose result was never opened.
+    var unfinishedExam: SessionRecord? { history.filter { $0.blocksNewExam }.last }
+    /// History lists finished work only: completed self-assessment, or an Exam result already seen.
+    func showsInHistory(_ item: AccountActivityRecord) -> Bool {
+        guard item.completed else { return false }
+        if item.mode == "practice" { return !discardedPractice.contains(item.id) }
+        return history.first(where: { $0.id == item.id })?.awaitsResultView != true
+    }
+    private var discardedPractice: Set<UUID> { store?.discardedPractice() ?? [] }
     func selectPracticeLevel(_ level: PracticeLevel) {
         selectedPracticeLevel = level
         navigate(.practiceQuestions)
@@ -200,6 +220,7 @@ import PencilKit
         operationGeneration = UUID(); busy = false; pollGeneration = UUID()
         api = nil; store = nil; profile = nil; questions = []; history = []; session = nil; practiceResumeId = nil; resultFromHistory = false
         accountActivity = nil; activityError = nil; activityLoading = false; activityRequest = UUID()
+        historyMonth = Date(); historyFilter = "전체"
         consentState = nil; showingAIConsent = false; acceptingAIConsent = false; checkingAIConsent = false; consentContinuation = nil; aiConsentError = nil
         classicalQuestions = []; classicalLoaded = false; classicalPage = 0; classicalHasNextPage = false; selectedComposer = nil; selectedPracticeLevel = nil; recommendedExam = nil
         examOffer = nil; levelTest = nil; levelTestDetail = false; selectedQuestion = nil; template = nil; submittedImage = nil; mainScore = nil
@@ -267,6 +288,16 @@ import PencilKit
             }
         } catch { if authentication.matches(ticket) { report(error) } }
         if !authentication.matches(ticket), authentication.ticket == nil { authenticating = false }
+        // The connection is finished here; the deferred reset would come too late for the restore.
+        if authentication.matches(ticket) { authenticating = false }
+        await restoreClosedPractice(destination: destination)
+    }
+    /// The system may close the app while a Practice is in the background. That is not an
+    /// explicit exit, so the next launch returns to the same Practice instead of discarding it.
+    private func restoreClosedPractice(destination: Screen) async {
+        guard destination == .main, !launchRestoreDone, connected, !authenticating else { return }
+        launchRestoreDone = true
+        if let record = resumablePractice { await open(record) }
     }
     func login(username: String, password: String, keepSignedIn: Bool = true) async {
         guard let base = URL(string: server), let origin = Origin(base) else { report(SolfegeError.configuration("API 주소를 확인해 주세요.")); return }
@@ -334,7 +365,13 @@ import PencilKit
         guard !Task.isCancelled, server == requested else { return }
         checkedUsername = (requested, username, status)
     }
-    func signup(username: String, displayName: String, password: String, ageConfirmed: Bool = false) async {
+    /// Optional Firebase collection on this device. Nil until chosen: nothing is collected.
+    @Published private(set) var telemetryConsent: TelemetryConsent? = TelemetryConsent.load()
+    func setTelemetryConsent(diagnostics: Bool, usage: Bool) {
+        let value = TelemetryConsent(diagnostics: diagnostics, usage: usage, decidedAt: Date())
+        value.save(); telemetryConsent = value; Telemetry.apply(value)
+    }
+    func signup(username: String, displayName: String, password: String, ageConfirmed: Bool = false, telemetry: TelemetryConsent? = nil) async {
         guard ageConfirmed else { report(SolfegeError.configuration("이번 베타는 만 14세 이상만 참여할 수 있어요. 연령 확인 항목을 확인해 주세요.")); return }
         guard let base = URL(string: server), let origin = Origin(base) else { report(SolfegeError.configuration("API 주소를 확인해 주세요.")); return }
         if let deadline = signupDeadlines[origin.key], deadline > Date() { signupRetryUntil = deadline; return }
@@ -349,6 +386,8 @@ import PencilKit
             client.isCurrent = { [weak self] in self?.authentication.matches(ticket) == true }
             let result = try await client.signup(username: username, displayName: displayName, password: password,ageConfirmed:ageConfirmed)
             guard authentication.accept(result.accessToken, for: ticket) else { return }
+            // The choice made on the form applies once the account exists, before any event.
+            if let telemetry { setTelemetryConsent(diagnostics: telemetry.diagnostics, usage: telemetry.usage) }
             Telemetry.login(signup: true)
             uncertainSignup = nil; signupDeadlines[origin.key] = nil; signupRetryUntil = nil; showingSignup = false
             try TokenVault.save(result.accessToken, server: base.absoluteString); sessionOnlyToken = nil
@@ -728,7 +767,12 @@ import PencilKit
     }
     private func createSelectedAttempt(levelTestStage: Int? = nil) async throws -> SessionRecord {
         guard let api = self.api, let store = self.store, let selected = self.selectedQuestion else { throw SolfegeError.storage("선택한 문제를 먼저 확인해 주세요.") }
-        var pending = try store.pending() ?? PendingCreation(question: selected, key: UUID(), mode:self.selectedMode, levelTestStage:levelTestStage)
+        var stale = try store.pending()
+        // Practice is never resumed, so another question's unconfirmed Practice creation is dropped.
+        if let old = stale, old.studyMode == .practice, old.question.id != selected.id || self.selectedMode != .practice {
+            try store.savePending(nil); stale = nil
+        }
+        var pending = stale ?? PendingCreation(question: selected, key: UUID(), mode:self.selectedMode, levelTestStage:levelTestStage)
         guard pending.question.id == selected.id, pending.studyMode == self.selectedMode else {
             throw SolfegeError.storage("이전 문제의 생성 요청을 먼저 복구해 주세요. 연습 기록과 필기는 보관되어 있습니다.")
         }
@@ -849,6 +893,7 @@ import PencilKit
             if record.attempt.studyMode == .practice {
                 // Browsing and preparation leave the previous slot intact. Replace
                 // it only after the server acknowledges that the new practice began.
+                if let old = self.practiceResumeId, old != record.id { self.dropPracticeFiles(old, store: store) }
                 try store.savePracticeResume(record.id); self.practiceResumeId = record.id
             }
             self.clock.sync(record.attempt); try self.persist(record)
@@ -925,6 +970,7 @@ import PencilKit
                 let grading = try await api.submit(record.id, answerId: answer.id, key: submitKey)
                 guard grading.attemptId == record.id, grading.answerId == answer.id else { throw SolfegeError.transport("제출 결과의 답안 ID가 다릅니다.") }
                 record.grading = grading
+                if record.attempt.levelTestStage == nil, record.resultViewed == nil { record.resultViewed = false }
                 Telemetry.feature(.answerSubmit, ["mode": "exam"])
                 // Response time of AI grading, from submission until a final result is seen.
                 Telemetry.beginTrace("grading_wait", key: "grading_wait:" + record.id.uuidString)
@@ -954,6 +1000,12 @@ import PencilKit
                 self.examOffer = nil; try store.saveExamOffer(nil)
             }
             if grading.isPending && waitingSince == nil { waitingSince = Date() }
+            if record.awaitsResultView, screen == .result, foreground {
+                // The completed result is on screen now; only then does it join History.
+                record.resultViewed = true
+                let id = record.id
+                Task { try? await api.acknowledgeExamResult(id) }
+            }
         }
         try persist(record)
         if let answer = [record.uploaded, record.attempt.latestAnswer].compactMap({ $0 }).first(where: { $0.id == answerId }) {
@@ -1113,13 +1165,22 @@ import PencilKit
         else { navigate(resultLibraryScreen) }
         return true
     }
+    /// True when leaving the Practice result now would discard an unfinished self-assessment.
+    var practiceReviewNeedsExitConfirmation: Bool {
+        !resultIsReadOnly && session?.attempt.studyMode == .practice && session?.selfAssessment?.isCompleted != true
+    }
     func leavePracticeReview() {
+        if practiceReviewNeedsExitConfirmation { discardCurrentPractice() }
         releaseCompletedContent()
         if !resultFromHistory, dailyPracticeItem != nil { exitDailyItem() }
         else { navigate(resultLibraryScreen) }
     }
     @discardableResult func leaveWritingScreen(to target: Screen) -> Bool {
         guard !busy, let store else { return false }
+        if session?.attempt.studyMode == .practice {
+            // An explicit exit ends the Practice. Backgrounding never comes through here.
+            discardCurrentPractice(); navigate(target); return true
+        }
         if !isLocked { saveDrawing(drawing.canvas.drawing) }
         guard !saveFailed else { return false }
         player.pause()
@@ -1132,6 +1193,30 @@ import PencilKit
             }
             navigate(target); return true
         } catch { report(error); return false }
+    }
+    /// Removes the current Practice and its handwriting. A completed self-assessment is never discarded.
+    func discardCurrentPractice() {
+        guard let store, let record = session, record.attempt.studyMode == .practice,
+              record.selfAssessment?.isCompleted != true else { return }
+        closeWritingTutorial(resumePlayback: false)
+        player.stopForPreparation(); prepared = false
+        // Clear the session first so the canvas reset below cannot save into the removed folder.
+        session = nil; waitingSince = nil
+        drawing.freeze(true); drawing.load(PKDrawing())
+        submittedImage = nil; mainScore = nil; template = nil; correctScoreImage = nil; correctScoreError = nil
+        do {
+            try store.addDiscardedPractice(record.id)
+            if (try? store.pending())?.question.id == record.attempt.question.id { try store.savePending(nil) }
+        } catch { report(error) }
+        dropPracticeFiles(record.id, store: store)
+        if let api { let id = record.id; Task { try? await api.abandonPractice(id) } }
+    }
+    private func dropPracticeFiles(_ id: UUID, store: LocalStore) {
+        do {
+            try store.remove(id)
+            if practiceResumeId == id { try store.savePracticeResume(nil); practiceResumeId = nil }
+            history = try store.all()
+        } catch { report(error) }
     }
     func keepLocalPracticeEdits() {
         guard !busy, var record = session, record.selfAssessmentSave == nil, let review = record.selfAssessment else { return }
@@ -1156,6 +1241,8 @@ import PencilKit
             Task { await self.startRecommendedExam() }; return
         }
         if [.home, .practiceLevels, .practiceQuestions, .classical].contains(target) { selectedMode = .practice }
+        // Only a return from a record's result restores the month and filter being viewed.
+        if target == .history, screen != .result, screen != .history { historyMonth = Date(); historyFilter = "전체" }
         screen = target
     }
     private func releaseCompletedContent() {

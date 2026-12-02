@@ -59,11 +59,8 @@ struct DrillStairsView: View {
                     .frame(height:40).allowsHitTesting(false)
             }
             .overlay(alignment:.topLeading) {
-                Button(action:back) {
-                    BackChevron().stroke(DrillPalette.deep,style:StrokeStyle(lineWidth:2,lineCap:.round,lineJoin:.round))
-                        .frame(width:20,height:20).frame(width:44,height:44).background(.white,in:Circle())
-                }.buttonStyle(.plain).padding(.leading,24).padding(.top,20)
-                    .accessibilityLabel("홈으로").accessibilityIdentifier("drill-back")
+                BackNavigationButton(title:"홈",identifier:"drill-back",action:back)
+                    .padding(.leading,28).padding(.top,14)
             }
             .overlay(alignment:.top) {
                 if let toast {
@@ -78,6 +75,7 @@ struct DrillStairsView: View {
         .background(DrillPalette.background.ignoresSafeArea())
         .preferredColorScheme(.light)
         .task { await stairs.prepareCourse() }
+        .task { MenuKeySound.shared.prepare() }
         .overlay { if stairs.loading { ProgressView("문제를 준비하고 있어요").padding(24).background(.regularMaterial,in:RoundedRectangle(cornerRadius:16)) } }
         .sensoryFeedback(.success,trigger:stairs.shown.cleared.count)
         .sensoryFeedback(.impact(weight:.light),trigger:refusals)
@@ -210,12 +208,11 @@ private struct StageKey: View {
     private var gameColor: Color { state == .open ? SolfegeTheme.ink : state == .next ? .white : noteColor }
     private var stateLabel: String { state == .done ? "푼 칸" : state == .next ? "다음 칸" : "안 푼 칸" }
     var body: some View {
-        Button(action:action) {
-            // E2: no outline. The key has a side face along its bottom edge only — 6pt, or 2pt
-            // when cleared, where the key also sits 4pt lower. Content is centred above
-            // twice that height (Figma counts the side face and an equal bottom padding).
-            let pressed = state == .done
-            let side: CGFloat = pressed ? 2 : 6
+        Button {
+            // The key's own note (menu feedback in the chosen instrument), then the stage.
+            if let note = MenuKeySound.stairNote(letter:stage.letter,octave:stage.octave) { MenuKeySound.shared.play(note) }
+            action()
+        } label: {
             HStack(alignment:.center,spacing:0) {
                 HStack(alignment:.firstTextBaseline,spacing:0) {
                     Text(stage.letter).font(.system(size:18,weight:.bold))
@@ -229,20 +226,37 @@ private struct StageKey: View {
                 Text(stage.game.title).font(.system(size:20,weight:.bold)).foregroundStyle(gameColor)
             }
             .foregroundStyle(noteColor)
+        }
+        .buttonStyle(StageKeyStyle(face:face,edge:edge,cleared:state == .done))
+        .accessibilityLabel("\(stage.name), \(stage.game.title)")
+        .accessibilityValue(offline ? "\(stateLabel), 연결 후 풀 수 있어요" : stateLabel)
+        .accessibilityHint("두 번 탭하면 바로 시작해요")
+        .accessibilityIdentifier("drill-stage-\(stage.number)")
+    }
+}
+
+// E2: no outline. The key has a side face along its bottom edge only — 6pt, or 2pt when
+// cleared, where the key also sits 4pt lower. A touch sinks an open key the same way, like
+// the home keys, so the press is visible before the game opens.
+private struct StageKeyStyle: ButtonStyle {
+    let face: Color
+    let edge: Color
+    let cleared: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func makeBody(configuration: Configuration) -> some View {
+        let sunk = cleared || (configuration.isPressed && !reduceMotion)
+        let side: CGFloat = sunk ? 2 : 6
+        return configuration.label
             .padding(.leading,22).padding(.trailing,28).padding(.bottom,side*2)
             .frame(maxWidth:.infinity,maxHeight:.infinity)
             .background {
                 RoundedRectangle(cornerRadius:10).fill(edge)
                 KeyFace(radius:10,side:side).fill(face)
             }
-            .padding(.top,pressed ? 4 : 0)
+            .brightness(configuration.isPressed && !cleared ? -0.03 : 0)
+            .padding(.top,sunk ? 4 : 0)
             .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(stage.name), \(stage.game.title)")
-        .accessibilityValue(offline ? "\(stateLabel), 연결 후 풀 수 있어요" : stateLabel)
-        .accessibilityHint("두 번 탭하면 바로 시작해요")
-        .accessibilityIdentifier("drill-stage-\(stage.number)")
+            .animation(reduceMotion ? nil : .easeOut(duration:0.08), value:configuration.isPressed)
     }
 }
 
@@ -286,15 +300,6 @@ private struct BlackKey: View {
 }
 
 // E2 back icon: a 5×10 chevron in a 20pt box, 2pt round stroke.
-private struct BackChevron: Shape {
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        path.move(to:CGPoint(x:rect.minX+12,y:rect.minY+5))
-        path.addLine(to:CGPoint(x:rect.minX+7,y:rect.minY+10))
-        path.addLine(to:CGPoint(x:rect.minX+12,y:rect.minY+15))
-        return path
-    }
-}
 
 // Marks a minigame screen as one stage of the stairs.
 struct StageChip: View {

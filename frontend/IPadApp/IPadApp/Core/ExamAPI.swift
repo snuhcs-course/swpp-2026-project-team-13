@@ -39,6 +39,10 @@ import FoundationNetworking
     func practiceAssessment(_ id: UUID) async throws -> PracticeAssessment
     func saveSelfAssessment(_ id: UUID, request: SelfAssessmentWrite, key: UUID) async throws -> PracticeAssessment
     func asset(_ url: URL, authenticated: Bool, limit: Int) async throws -> Data
+    /// Server contract pending (see the PR): records that the user explicitly abandoned a Practice.
+    func abandonPractice(_ id: UUID) async throws
+    /// Server contract pending (see the PR): records that a completed Exam result was opened.
+    func acknowledgeExamResult(_ id: UUID) async throws
 }
 
 extension ExamAPI {
@@ -53,6 +57,9 @@ extension ExamAPI {
     }
     func contentManifest() async throws -> ContentManifest { throw SolfegeError.unsupported("문제 자료를 지원하는 서버로 업데이트해 주세요.") }
     func contentAsset(_ asset: ContentAsset) async throws -> Data { throw SolfegeError.unsupported("서버의 문제 파일을 받을 수 없습니다.") }
+    // No endpoint is assumed until the server contract is agreed. Local state still applies.
+    func abandonPractice(_ id: UUID) async throws {}
+    func acknowledgeExamResult(_ id: UUID) async throws {}
     func examRecommendations() async throws -> ExamOffer { throw SolfegeError.unsupported("서버를 레이팅 시험 지원 버전으로 업데이트해 주세요.") }
     func saveRhythmPlay(_ record: RhythmPlayRecord) async throws -> RhythmReceipt { throw SolfegeError.unsupported("서버를 리듬 게임 지원 버전으로 업데이트해 주세요.") }
     func createAttempt(question: Question, mode: StudyMode, key: UUID) async throws -> Attempt {

@@ -270,7 +270,7 @@ struct TutorialDemoScreen: View {
                     .accessibilityLabel("타이 연결").tutorialTarget(.tie).allowsHitTesting(page == 5)
             }
             Button(page <= 1 ? "시작" : "제출") { if page == 1 { listen(kind != .echoDragon) } else { submit() } }
-                .buttonStyle(PrimaryButton()).frame(minWidth: 150).tutorialTarget(.start).tutorialTarget(.submit)
+                .buttonStyle(PrimaryButton(minWidth: 102)).tutorialTarget(.start).tutorialTarget(.submit)
                 .allowsHitTesting((page == 1 || page == kind.steps.count) && !audio.playing)
         }.frame(height: 54)
     }

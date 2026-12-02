@@ -29,7 +29,11 @@ struct ReferenceAnnotation: Codable, Equatable, Identifiable {
     var bbox: BBox
     var glyphs: [ReferenceGlyph]
     var isValid: Bool {
-        (1...8).contains(measure) && ["measure","glyph","underline"].contains(style) && bbox.isValid &&
-        glyphs.count <= 128 && glyphs.allSatisfy(\.isValid) && (style == "measure" || !glyphs.isEmpty)
+        (1...8).contains(measure) && !style.isEmpty && bbox.isValid &&
+            glyphs.count <= 128 && glyphs.allSatisfy(\.isValid)
     }
+    /// Notes are coloured only where the server returned their exact glyphs. Any other mark,
+    /// including a precise style without glyphs or a style this app does not know, falls back
+    /// to the whole-measure box instead of guessing a note.
+    var marksNotes: Bool { style != "measure" && !glyphs.isEmpty }
 }

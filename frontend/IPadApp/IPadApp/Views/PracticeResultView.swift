@@ -26,6 +26,7 @@ struct PracticeResultView: View {
     @State private var manualPlayback = false
     @State private var showingSaveRecovery = false
     @State private var confirmComplete = false
+    @State private var confirmingExit = false
     @State private var playbackTask: Task<Void,Never>?
     @State private var playbackTouchFrames: [CGRect] = []
     @ScaledMetric(relativeTo:.title2) private var instructionFontSize: CGFloat = 26
@@ -109,10 +110,15 @@ struct PracticeResultView: View {
     }
     private var header: some View {
         HStack(spacing:12) {
-            Button { stopListening(release:true); selectedMeasure = nil; model.leavePracticeReview() } label: {
-                Label(model.resultFromHistory ? "연습 기록" : model.dailyPracticeItem == nil ? "Practice" : "오늘의 트레이닝",systemImage:"chevron.left").labelStyle(.titleAndIcon)
-            }.disabled(model.busy).accessibilityIdentifier("result-leave")
+            BackNavigationButton(title:model.resultFromHistory ? "연습 기록" : model.dailyPracticeItem == nil ? "Practice" : "오늘의 트레이닝",identifier:"result-leave") {
+                if model.practiceReviewNeedsExitConfirmation { stopListening(); selectedMeasure = nil; confirmingExit = true }
+                else { stopListening(release:true); selectedMeasure = nil; model.leavePracticeReview() }
+            }.disabled(model.busy)
                 .frame(width:154,alignment:.leading)
+                .alert("자기채점을 그만둘까요?",isPresented:$confirmingExit) {
+                    Button("계속 채점하기",role:.cancel) {}
+                    Button("나가기",role:.destructive) { stopListening(release:true); model.leavePracticeReview() }
+                } message: { Text("채점 완료 전에 나가면 이 연습은 저장되지 않고 연습 기록에도 남지 않아요.") }
             (model.resultIsReadOnly ? Text("연습 결과").foregroundColor(SolfegeTheme.ink) :
              Text("내 악보에서 ").foregroundColor(SolfegeTheme.ink)
              + Text("틀린 마디").foregroundColor(SolfegeTheme.deepViolet)
@@ -121,7 +127,7 @@ struct PracticeResultView: View {
                 .multilineTextAlignment(.center).fixedSize(horizontal:false,vertical:true)
                 .frame(maxWidth:.infinity).accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("practice-review-instruction")
-            Text(model.session?.attempt.question.title ?? "").font(.subheadline)
+            Text(model.session.map { model.displayTitle($0.attempt.question) } ?? "").font(.subheadline)
                 .foregroundStyle(SolfegeTheme.muted).lineLimit(2).frame(width:154,alignment:.trailing)
         }.frame(minHeight:48)
     }

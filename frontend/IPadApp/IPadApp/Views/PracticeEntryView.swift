@@ -11,13 +11,6 @@ struct PracticeEntryView: View {
                 PracticeNavigationBar(title: "Practice", backTitle: "홈", back: { model.navigate(.main) })
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        if let record = model.resumablePractice {
-                            resume(record).padding(.bottom, 26)
-                        }
-                        if model.pendingPracticeCreation {
-                            Button("준비하던 문제 다시 열기") { Task { await model.recoverPending() } }
-                                .font(.subheadline).padding(.bottom, 18)
-                        }
                         Text("새로 연습하기").font(.system(size: 17, weight: .medium)).padding(.bottom, 16)
                         Button { model.navigate(.practiceLevels) } label: {
                             VStack(alignment: .leading) {
@@ -29,7 +22,7 @@ struct PracticeEntryView: View {
                                 Spacer()
                                 Text("난이도 선택").font(.system(size: 38, weight: .bold))
                             }.padding(36).frame(maxWidth: .infinity, alignment: .leading)
-                                .frame(height: min(model.resumablePractice == nil ? 420 : 358, height - 300))
+                                .frame(height: min(420, height - 300))
                                 .foregroundStyle(.white).contentShape(Rectangle())
                         }.buttonStyle(PracticeCardStyle(raised: true)).accessibilityIdentifier("practice-open-levels")
                         Spacer(minLength: 28)
@@ -49,22 +42,6 @@ struct PracticeEntryView: View {
         }
         .foregroundStyle(SolfegeTheme.ink)
         .accessibilityIdentifier("practice-entry")
-    }
-    private func resume(_ record: SessionRecord) -> some View {
-        Button { Task { await model.open(record) } } label: {
-            HStack(spacing: 12) {
-                VStack(alignment:.trailing,spacing:6) { resumeTitle; resumeDetail(record) }
-                    .fixedSize(horizontal:false,vertical:true)
-                Image(systemName: "chevron.right").font(.system(size: 16)).foregroundStyle(SolfegeTheme.violet)
-            }.fixedSize(horizontal:true,vertical:false).padding(.horizontal,21).padding(.vertical,16).frame(minHeight:76)
-                .background(SolfegeTheme.soft,in:RoundedRectangle(cornerRadius:14)).contentShape(Rectangle())
-        }.buttonStyle(.plain).frame(maxWidth:.infinity,alignment:.trailing).accessibilityIdentifier("practice-resume")
-    }
-    private var resumeTitle: some View {
-        Text("풀던 문제 이어서 하기").font(.system(size: 15, weight: .medium)).foregroundStyle(SolfegeTheme.muted)
-    }
-    private func resumeDetail(_ record: SessionRecord) -> some View {
-        Text(record.attempt.question.title).font(.system(size: 16, weight: .medium)).lineLimit(1)
     }
 }
 
@@ -114,11 +91,9 @@ private struct PracticeNavigationBar: View {
         ZStack {
             Text(title).font(.system(size: 22, weight: .bold)).accessibilityAddTraits(.isHeader)
             HStack {
-                Button(action: back) {
-                    HStack(spacing: 6) { Image(systemName: "chevron.left"); Text(backTitle) }.frame(minHeight: 44)
-                }.accessibilityIdentifier("practice-back")
+                BackNavigationButton(title: backTitle, identifier: "practice-back", action: back)
                 Spacer()
-            }.font(.system(size: 16)).foregroundStyle(SolfegeTheme.violet)
+            }
         }.padding(.horizontal, 28).frame(height: 72)
     }
 }
@@ -132,6 +107,7 @@ private struct PracticeCardStyle: ButtonStyle {
             .background(raised ? SolfegeTheme.violet : configuration.isPressed ? SolfegeTheme.keyPressed : .white, in: shape)
             .overlay { if !raised { shape.stroke(SolfegeTheme.keyEdge.opacity(0.65), lineWidth: 1) } }
             .shadow(color: raised ? SolfegeTheme.deepViolet : .clear, radius: 0, y: configuration.isPressed ? 1 : 5)
-            .offset(y: raised && configuration.isPressed && !reduceMotion ? 4 : 0)
+            .raisedPress(raised && configuration.isPressed)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: configuration.isPressed)
     }
 }

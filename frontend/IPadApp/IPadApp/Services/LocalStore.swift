@@ -20,14 +20,22 @@ struct SessionRecord: Codable, Identifiable {
     var hasDrawing = false
     var parserVersion = MusicXMLParser.version
     var creationKey: UUID? = nil
+    /// nil for records saved before this field existed: those results count as already seen.
+    /// A new rated Exam sets false at submission and true once its completed result is shown.
+    var resultViewed: Bool? = nil
     var canResumePractice: Bool {
-        // A submitted answer belongs to history, even before self-assessment.
-        // Only an unsubmitted draft occupies the one Practice resume slot.
-        attempt.studyMode == .practice && ["ready", "in_progress"].contains(attempt.status)
+        // The current Practice until its self-assessment is complete. Only an app
+        // that was closed while practicing restores it; an explicit exit discards it.
+        attempt.studyMode == .practice && (["ready", "in_progress"].contains(attempt.status) ||
+            (attempt.status == "submitted" && selfAssessment?.isCompleted != true))
     }
+    var awaitsResultView: Bool {
+        attempt.studyMode == .exam && attempt.status == "submitted" && grading?.status == "completed" && resultViewed == false
+    }
+    /// Writing, grading, a failed grade and an unseen completed result are all one unfinished Exam.
     var blocksNewExam: Bool {
         attempt.studyMode == .exam && attempt.examRatingSnapshot != nil &&
-            (attempt.status != "submitted" || grading?.status != "completed")
+            (attempt.status != "submitted" || grading?.status != "completed" || awaitsResultView)
     }
 }
 struct PendingCreation: Codable {
@@ -105,6 +113,23 @@ final class LocalStore {
         try ContractJSON.encoder().encode(PracticeResumeSlot(attemptId: id)).write(
             to: root.appendingPathComponent("practice-resume.json"),
             options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+    /// Removes an explicitly abandoned Practice: its drawing, exports and session journal.
+    func remove(_ id: UUID) throws {
+        let folder = root.appendingPathComponent(id.uuidString, isDirectory: true)
+        if FileManager.default.fileExists(atPath: folder.path) { try FileManager.default.removeItem(at: folder) }
+    }
+    /// Abandoned Practice IDs stay hidden from server history until the server records the abandonment.
+    func discardedPractice() -> Set<UUID> {
+        let file = root.appendingPathComponent("discarded-practice.json")
+        guard let data = try? Data(contentsOf: file), let ids = try? ContractJSON.decoder().decode([UUID].self, from: data) else { return [] }
+        return Set(ids)
+    }
+    func addDiscardedPractice(_ id: UUID) throws {
+        var ids = discardedPractice(); ids.insert(id)
+        // Bounded: only recent abandonments can still appear in a month's history.
+        let kept = Array(ids).suffix(500)
+        try ContractJSON.encoder().encode(Array(kept)).write(to: root.appendingPathComponent("discarded-practice.json"), options: .atomic)
     }
     func write(_ data: Data, name: String, id: UUID) throws { try data.write(to: folder(id).appendingPathComponent(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
     func read(_ name: String, id: UUID) throws -> Data { try Data(contentsOf: folder(id).appendingPathComponent(name)) }

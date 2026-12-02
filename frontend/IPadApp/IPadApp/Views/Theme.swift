@@ -15,6 +15,8 @@ enum SolfegeTheme {
     static let softInk = Color(red: 0.29, green: 0.27, blue: 0.44)
     static let field = Color(red: 0.96, green: 0.96, blue: 0.97)
     static let danger = Color(red: 0.75, green: 0.20, blue: 0.12)
+    /// Wrong notes and rhythms in AI results: a clear, bright red that reads on a white score.
+    static let errorMark = Color(red: 0.93, green: 0.11, blue: 0.14)
     static let disabledFill = Color(red: 0.89, green: 0.88, blue: 0.96)
     static let disabledText = Color(red: 0.44, green: 0.42, blue: 0.57)
 }
@@ -23,12 +25,66 @@ struct WaveMark: View {
         HStack(spacing: 3) { ForEach(Array([14.0,25,34,25,14].enumerated()), id: \.offset) { _, height in Capsule().fill(SolfegeTheme.violet).frame(width: 4, height: height) } }.frame(width: 40, height: 40)
     }
 }
+/// The one top-left back control: a borderless chevron and the real destination's name,
+/// like Practice's "< 홈". Screens keep their own destination titles.
+struct BackNavigationButton: View {
+    let title: String
+    var identifier: String? = nil
+    let action: () -> Void
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.left").font(.system(size: 17, weight: .semibold))
+                Text(title).font(.system(size: 16)).lineLimit(1)
+            }
+            .foregroundStyle(SolfegeTheme.violet)
+            .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .buttonStyle(BorderlessBackStyle())
+        .accessibilityLabel(title + "(으)로 돌아가기")
+        .modifier(OptionalIdentifier(identifier: identifier))
+    }
+}
+/// Toolbar items get the same look without a second, bordered bar button.
+struct BorderlessBackStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var enabled
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(!enabled ? 0.4 : configuration.isPressed ? 0.55 : 1)
+    }
+}
+private struct OptionalIdentifier: ViewModifier {
+    let identifier: String?
+    func body(content: Content) -> some View {
+        if let identifier { content.accessibilityIdentifier(identifier) } else { content }
+    }
+}
+/// Raised keys and cards sink by the same distance when pressed. Plain text buttons stay flat.
+struct RaisedPressModifier: ViewModifier {
+    let pressed: Bool
+    var depth: CGFloat = 4
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    func body(content: Content) -> some View {
+        content.offset(y: pressed && !reduceMotion ? depth : 0)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.08), value: pressed)
+    }
+}
+extension View {
+    func raisedPress(_ pressed: Bool, depth: CGFloat = 4) -> some View { modifier(RaisedPressModifier(pressed: pressed, depth: depth)) }
+}
 struct PrimaryButton: ButtonStyle {
     var compact = false
+    /// Minimum width of the label itself, so the filled shape (and a tutorial spotlight around
+    /// it) matches the visible button and the title stays centred.
+    var minWidth: CGFloat? = nil
+    @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
+        // A disabled primary action is grey, so a locked step never looks tappable.
         configuration.label.font(.system(size: compact ? 14 : 16, weight: .semibold))
+            .multilineTextAlignment(.center)
+            .frame(minWidth: minWidth)
             .padding(.horizontal, compact ? 16 : 24).padding(.vertical, compact ? 11 : 16)
-            .foregroundStyle(.white).background(SolfegeTheme.violet.opacity(configuration.isPressed ? 0.7 : 1), in: RoundedRectangle(cornerRadius: 12))
+            .foregroundStyle(enabled ? Color.white : SolfegeTheme.disabledText)
+            .background((enabled ? SolfegeTheme.violet : SolfegeTheme.disabledFill).opacity(configuration.isPressed ? 0.7 : 1), in: RoundedRectangle(cornerRadius: 12))
     }
 }
 // Shared by answer submission and Practice completion, anchored above the action.

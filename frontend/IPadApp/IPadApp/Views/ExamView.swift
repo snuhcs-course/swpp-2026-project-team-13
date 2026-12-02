@@ -93,7 +93,7 @@ struct ExamView: View {
         } else if attempt?.status == "ready" {
             nextSegmentButton
             Button { Task { await model.start() } } label: { Label("청음 시작", systemImage: "play.fill") }
-                .buttonStyle(PrimaryButton()).frame(width: 150).tutorialTarget(.start)
+                .buttonStyle(PrimaryButton(minWidth: 102)).tutorialTarget(.start)
         } else if attempt?.status == "in_progress" {
             if player.cursor.index <= 11 && !frozen {
                 if practice {
@@ -111,7 +111,7 @@ struct ExamView: View {
             }
             Button { if frozen { Task { await model.submit() } } else { confirmSubmit = true } } label: {
                 Text(frozen ? "제출 복구" : "답안 제출")
-            }.buttonStyle(PrimaryButton()).frame(width: 150).disabled(model.drawingMissing).accessibilityIdentifier("submit-answer").tutorialTarget(.submit)
+            }.buttonStyle(PrimaryButton(minWidth: 102)).disabled(model.drawingMissing).accessibilityIdentifier("submit-answer").tutorialTarget(.submit)
                 .popover(isPresented: $confirmSubmit, attachmentAnchor: .rect(.bounds), arrowEdge: .bottom) {
                     AnswerConfirmation(title: "이 답안으로 제출할까요?",
                                        message: practice ? "제출을 시작하면 현재 필기를 고정해 전송합니다.\n통신이 끊겨도 같은 답안으로 복구할 수 있어요." : "제출하면 현재 필기를 고정해 AI 평가로 전송합니다.\n제출 후에는 답안을 수정할 수 없어요.",
@@ -128,7 +128,7 @@ struct ExamView: View {
     }
     private var nextSegmentButton: some View {
         Button { if !drawing.suppressesControls { player.skipWritingWait() } } label: { Label("다음 구간", systemImage: "forward.end.fill") }
-            .buttonStyle(SecondaryActionButton()).frame(width: 150).disabled(!nextSegmentEnabled)
+            .buttonStyle(SecondaryActionButton(minWidth: 110)).disabled(!nextSegmentEnabled)
             .accessibilityIdentifier("skip-writing-wait").tutorialTarget(.next)
     }
 }
@@ -194,9 +194,11 @@ struct WritingTimer: View {
 }
 
 struct SecondaryActionButton: ButtonStyle {
+    var minWidth: CGFloat? = nil
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 15, weight: .bold))
+            .frame(minWidth: minWidth)
             .padding(.horizontal, 20).padding(.vertical, 15)
             .foregroundStyle(enabled ? SolfegeTheme.deepViolet : SolfegeTheme.disabledText)
             .background((enabled ? SolfegeTheme.soft : SolfegeTheme.disabledFill).opacity(configuration.isPressed ? 0.7 : 1), in: RoundedRectangle(cornerRadius: 12))

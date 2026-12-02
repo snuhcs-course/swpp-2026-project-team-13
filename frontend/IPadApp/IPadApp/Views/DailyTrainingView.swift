@@ -105,13 +105,18 @@ struct DailyTrainingView: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
+    // Practice items read "Level N-M" like the Practice list; minigames keep their names.
+    private func title(_ item: DailyItem) -> String {
+        guard item.kind == .practice, let id = item.questionId else { return item.title }
+        return model.displayTitle(questionId: id, collection: nil, title: item.title)
+    }
     private func row(_ item: DailyItem) -> some View {
         let available = model.dailyAvailable(item)
         let isNext = item.id == nextOpen
         return Button { model.startDailyItem(item.id) } label: {
             HStack(spacing: 20) {
                 badge(item, isNext: isNext)
-                Text(item.title).font(.system(size: 22, weight: .bold)).foregroundStyle(available || item.completed ? SolfegeTheme.ink : SolfegeTheme.disabledText)
+                Text(title(item)).font(.system(size: 22, weight: .bold)).foregroundStyle(available || item.completed ? SolfegeTheme.ink : SolfegeTheme.disabledText)
                     .lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 12)
                 Text(item.completed ? "완료" : available ? item.kind.typeLabel : "연결 후 풀 수 있어요")
@@ -126,7 +131,7 @@ struct DailyTrainingView: View {
             .contentShape(RoundedRectangle(cornerRadius: 20))
         }
         .buttonStyle(.plain).disabled(item.completed || !available || model.busy)
-        .accessibilityLabel("\(item.id + 1)번, \(item.title), \(item.kind.typeLabel)")
+        .accessibilityLabel("\(item.id + 1)번, \(title(item)), \(item.kind.typeLabel)")
         .accessibilityValue(item.completed ? "완료" : available ? "" : "연결 후 풀 수 있어요")
         .accessibilityIdentifier("daily-item-\(item.id)")
     }

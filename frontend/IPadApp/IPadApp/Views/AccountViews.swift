@@ -7,10 +7,8 @@ struct AccountPageHeader: View {
         ZStack {
             Text(title).font(.system(size:20,weight:.semibold)).accessibilityAddTraits(.isHeader)
             HStack {
-                Button(action:back) { HStack(spacing:5) { Image(systemName:"chevron.left"); Text("홈") }.frame(minHeight:44) }
-                    .foregroundStyle(SolfegeTheme.violet)
+                BackNavigationButton(title:"홈",action:back)
                 Spacer()
-                HStack(spacing:7) { WaveMark().scaleEffect(0.7).frame(width:28); Text("solfège").font(.system(size:19,weight:.semibold,design:.rounded)) }.accessibilityHidden(true)
             }
         }.padding(.horizontal,28).frame(height:72).background(.white)
             .overlay(alignment:.bottom) { Rectangle().fill(SolfegeTheme.keyEdge.opacity(0.35)).frame(height:1) }
@@ -59,26 +57,36 @@ struct AccountSettingsRow: View {
 
 struct HistoryView: View {
     @ObservedObject var model: AppModel
-    @State private var month = Date()
-    @State private var filter = "전체"
+    private var month: Date { model.historyMonth }
+    private var filter: String { model.historyFilter }
     private var key: String { ActivityCalendar.monthKey(month) }
     private var activity: AccountActivity? { model.accountActivity?.month == key ? model.accountActivity : nil }
-    private var records: [AccountActivityRecord] { (activity?.records ?? []).filter { filter == "전체" || $0.mode == filter.lowercased() } }
+    private var records: [AccountActivityRecord] { (activity?.records ?? []).filter { model.showsInHistory($0) && (filter == "전체" || $0.mode == filter.lowercased()) } }
     private var days: [Date] { Set(records.map { ActivityCalendar.seoul.startOfDay(for:$0.activityAt) }).sorted(by:>) }
     var body: some View {
         VStack(spacing:0) {
             AccountPageHeader(title:"연습 기록") { model.navigate(.main) }
             GeometryReader { proxy in
-                ScrollView {
-                    if proxy.size.width >= 880 {
-                        HStack(alignment:.top,spacing:42) {
-                            historyList.frame(width:max(0,proxy.size.width-96-42-240))
-                            summary.frame(width:240)
-                        }.padding(.horizontal,48).padding(.vertical,32).frame(maxWidth:.infinity)
-                    } else {
-                        VStack(alignment:.leading,spacing:28) { historyList; summary }.padding(24)
-                    }
-                }.scrollBounceBehavior(.basedOnSize)
+                let wide = proxy.size.width >= 880
+                let listWidth = wide ? max(0,proxy.size.width-96-42-240) : max(0,proxy.size.width-48)
+                VStack(spacing:0) {
+                    // The month and filter stay outside the scrolling list, so an empty month,
+                    // loading and a long list all keep them in exactly the same place.
+                    HStack(spacing:0) {
+                        controls(width:listWidth).frame(width:listWidth,alignment:.leading)
+                        if wide { Spacer(minLength:42); Color.clear.frame(width:240,height:1) }
+                    }.padding(.horizontal,wide ? 48 : 24).padding(.top,wide ? 32 : 24).padding(.bottom,12)
+                    ScrollView {
+                        if wide {
+                            HStack(alignment:.top,spacing:42) {
+                                historyList.frame(width:listWidth)
+                                summary.frame(width:240)
+                            }.padding(.horizontal,48).padding(.bottom,32).padding(.top,8).frame(maxWidth:.infinity)
+                        } else {
+                            VStack(alignment:.leading,spacing:28) { historyList; summary }.padding(.horizontal,24).padding(.bottom,24).padding(.top,8)
+                        }
+                    }.scrollBounceBehavior(.basedOnSize)
+                }
             }
         }.background(.white).foregroundStyle(SolfegeTheme.ink)
             .task(id:key) { await model.refreshActivity(month:key) }
@@ -86,10 +94,6 @@ struct HistoryView: View {
     }
     private var historyList: some View {
         VStack(alignment:.leading,spacing:0) {
-            ViewThatFits {
-                HStack(spacing:20) { monthSelector; Spacer(minLength:16); filterPicker }.frame(maxWidth:.infinity)
-                VStack(alignment:.leading,spacing:15) { monthSelector; filterPicker }
-            }.padding(.bottom,20)
             if let error=model.activityError {
                 AccountLoadError(message:error) { Task { await model.refreshActivity(month:key) } }
             } else if activity == nil {
@@ -100,7 +104,7 @@ struct HistoryView: View {
                 ForEach(days,id:\.self) { day in
                     Text(dayLabel(day)).font(.system(size:13,weight:.semibold)).foregroundStyle(SolfegeTheme.muted).padding(.top,19).padding(.bottom,5)
                     ForEach(records.filter { ActivityCalendar.seoul.isDate($0.activityAt,inSameDayAs:day) }) { record in
-                        Button { Task { await model.openActivityRecord(record) } } label: { AccountHistoryRow(record:record) }
+                        Button { Task { await model.openActivityRecord(record) } } label: { AccountHistoryRow(record:record,title:model.displayTitle(questionId:record.questionId,collection:nil,title:record.title)) }
                             .buttonStyle(.plain).disabled(model.busy)
                         Divider().overlay(SolfegeTheme.keyEdge.opacity(0.3))
                     }
@@ -113,14 +117,22 @@ struct HistoryView: View {
             }
         }.frame(maxWidth:.infinity,alignment:.leading)
     }
+    @ViewBuilder private func controls(width: CGFloat) -> some View {
+        // Chosen by the available width only, never by the list's contents.
+        if width >= 520 {
+            HStack(spacing:20) { monthSelector; Spacer(minLength:16); filterPicker }
+        } else {
+            VStack(alignment:.leading,spacing:15) { monthSelector; filterPicker }
+        }
+    }
     private var filterPicker: some View {
-        Picker("기록 종류",selection:$filter) { Text("전체").tag("전체"); Text("Exam").tag("Exam"); Text("Practice").tag("Practice") }
+        Picker("기록 종류",selection:$model.historyFilter) { Text("전체").tag("전체"); Text("Exam").tag("Exam"); Text("Practice").tag("Practice") }
             .pickerStyle(.segmented).frame(width:245)
     }
     private var monthSelector: some View {
         HStack(spacing:12) {
             Button { moveMonth(-1) } label: { Image(systemName:"chevron.left").frame(width:30,height:42) }.accessibilityLabel("이전 달")
-            Text(monthTitle).font(.system(size:21,weight:.semibold)).monospacedDigit()
+            Text(monthTitle).font(.system(size:21,weight:.semibold)).monospacedDigit().frame(minWidth:132)
             Button { moveMonth(1) } label: { Image(systemName:"chevron.right").frame(width:30,height:42) }
                 .disabled(key >= ActivityCalendar.monthKey(Date())).accessibilityLabel("다음 달")
         }.foregroundStyle(SolfegeTheme.ink)
@@ -143,7 +155,7 @@ struct HistoryView: View {
         HStack { Text(title).foregroundStyle(SolfegeTheme.muted); Spacer(); Text(value.map { "\($0)\(unit)" } ?? "—").fontWeight(.semibold) }.font(.system(size:14))
     }
     private var monthTitle: String { "\(ActivityCalendar.seoul.component(.year,from:month))년 \(ActivityCalendar.seoul.component(.month,from:month))월" }
-    private func moveMonth(_ offset:Int) { if let value=ActivityCalendar.seoul.date(byAdding:.month,value:offset,to:month), ActivityCalendar.seoul.component(.year,from:value) >= 2000 { month=value } }
+    private func moveMonth(_ offset:Int) { if let value=ActivityCalendar.seoul.date(byAdding:.month,value:offset,to:month), ActivityCalendar.seoul.component(.year,from:value) >= 2000 { model.historyMonth=value } }
     private func dayLabel(_ day:Date) -> String {
         let c=ActivityCalendar.seoul, md="\(c.component(.month,from:day))월 \(c.component(.day,from:day))일"
         if c.isDateInToday(day) { return "오늘 · "+md }; if c.isDateInYesterday(day) { return "어제 · "+md }; return md
@@ -152,12 +164,13 @@ struct HistoryView: View {
 
 private struct AccountHistoryRow: View {
     let record: AccountActivityRecord
+    let title: String
     var body: some View {
         HStack(spacing:16) {
             Image(systemName:record.mode == "exam" ? "music.note.list" : "book").font(.system(size:20)).foregroundStyle(SolfegeTheme.violet)
                 .frame(width:44,height:44).background(SolfegeTheme.soft,in:RoundedRectangle(cornerRadius:12))
             VStack(alignment:.leading,spacing:6) {
-                HStack { Text(record.mode == "exam" ? "Exam" : record.title).font(.system(size:16,weight:.semibold)).lineLimit(1)
+                HStack { Text(record.mode == "exam" ? "Exam" : title).font(.system(size:16,weight:.semibold)).lineLimit(1)
                     if record.mode == "practice" { Text("Practice").font(.system(size:11)).foregroundStyle(SolfegeTheme.muted) } }
                 Text(detail).font(.system(size:13)).foregroundStyle(SolfegeTheme.muted)
             }
@@ -233,15 +246,6 @@ struct AccountProfileView: View {
                 weeklyStat("Practice",value:model.accountActivity?.weekly.practiceCount,unit:"문제")
             }
             Spacer(minLength:0)
-            HStack {
-                Spacer()
-                Button {
-                    if model.needsAuthentication { model.navigate(.main) }
-                    else { Task { await model.startRecommendedExam() } }
-                } label: { Label("Exam으로",systemImage:"arrow.right").font(.system(size:16,weight:.semibold)).frame(minHeight:44) }
-                    .foregroundStyle(SolfegeTheme.violet).disabled(model.busy || model.checkingAIConsent)
-                    .accessibilityIdentifier("profile-open-exam")
-            }
             if let error=model.activityError { AccountLoadError(message:error) { Task { await model.refreshActivity(month:month) } } }
             else if model.activityLoading && model.accountActivity == nil { ProgressView("연습 현황을 불러오는 중") }
         }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)

@@ -63,3 +63,20 @@ extension Question {
         return Self(questions:questions,lastPage:number)
     }
 }
+
+enum PracticeDisplayName {
+    /// "Level 2-1": the level, then the question's place in that level's question-number order.
+    /// Display only: question IDs, titles sent to the server and content paths are unchanged.
+    static func names(for questions: [QuestionSummary]) -> [UUID: String] {
+        var names: [UUID: String] = [:]
+        let general = questions.filter { $0.collection != "classical" }
+        for (level, items) in Dictionary(grouping: general, by: \.practiceLevel) {
+            let ordered = items.enumerated().sorted {
+                let order = QuestionFilter.numberOrder($0.element, $1.element)
+                return order == .orderedSame ? $0.offset < $1.offset : order == .orderedAscending
+            }
+            for (index, item) in ordered.enumerated() { names[item.element.id] = "Level \(level.number)-\(index + 1)" }
+        }
+        return names
+    }
+}
