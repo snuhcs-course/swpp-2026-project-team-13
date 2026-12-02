@@ -115,7 +115,8 @@ struct WritingScreenFooter<Actions: View>: View {
     @ViewBuilder var actions: () -> Actions
     var body: some View {
         HStack(spacing: 8) {
-            Label(frozen ? "현재 답안 고정 · 제출 복구 가능" : "이 iPad에 필기 자동 저장", systemImage: frozen ? "lock" : "checkmark.icloud")
+            Label("현재 답안 고정 · 제출 복구 가능", systemImage:"lock")
+                .opacity(frozen ? 1 : 0).accessibilityHidden(!frozen)
                 .font(.caption).foregroundStyle(.secondary)
             Spacer(minLength: 16)
             actions()

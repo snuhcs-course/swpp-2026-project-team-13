@@ -4,6 +4,9 @@ import AVFoundation
 struct ContentView: View {
     @StateObject private var model = AppModel()
     @Environment(\.scenePhase) private var phase
+    @State private var confirmingAttemptExit = false
+    @State private var exitTarget: AppModel.Screen = .main
+    @State private var exitWasPlaying = false
     var body: some View {
         // A ZStack, not a Group: the modifiers below must run once, not once per branch.
         ZStack {
@@ -87,6 +90,16 @@ struct ContentView: View {
                          mode: model.session?.attempt.studyMode ?? model.selectedMode, rootHost: true) {
             model.closeWritingTutorial()
         }
+        .alert(model.session?.attempt.studyMode == .practice ? "연습을 저장하고 나갈까요?" : "시험 화면에서 나갈까요?",isPresented:$confirmingAttemptExit) {
+            Button(model.session?.attempt.studyMode == .practice ? "계속 풀기" : "계속 응시",role:.cancel) {
+                if exitWasPlaying && model.session?.attempt.studyMode == .practice { model.player.resume() }
+            }
+            Button(model.session?.attempt.studyMode == .practice ? "저장하고 나가기" : "나가기") {
+                if !model.leaveWritingScreen(to:exitTarget), exitWasPlaying { model.player.resume() }
+            }
+        } message: {
+            Text(model.session?.attempt.studyMode == .practice ? "필기와 진행 상황을 저장해요. Practice에서 이어서 풀 수 있어요." : "선택한 시험은 유지돼요. Exam에 다시 들어오면 같은 시험으로 돌아와요.")
+        }
     }
     // A level-test stage keeps the level test's name on the intro and writing screens.
     private var examTitle: String {
@@ -107,7 +120,13 @@ struct ContentView: View {
         }
     }
     private func back(_ title: String, to screen: AppModel.Screen) -> some View {
-        Button { model.navigate(screen) } label: { HStack(spacing: 4) { Image(systemName:"chevron.left"); Text(title) } }
-            .disabled(model.writingTutorialOpen)
+        Button {
+            if model.screen == .exam, model.session?.attempt.status == "in_progress" {
+                exitTarget=screen; exitWasPlaying=model.player.isPlaying
+                if model.session?.attempt.studyMode == .practice { model.player.pause() }
+                confirmingAttemptExit=true
+            } else { model.navigate(screen) }
+        } label: { HStack(spacing: 4) { Image(systemName:"chevron.left"); Text(model.screen == .exam ? "나가기" : title) } }
+            .disabled(model.writingTutorialOpen || model.busy || model.drawing.suppressesControls)
     }
 }

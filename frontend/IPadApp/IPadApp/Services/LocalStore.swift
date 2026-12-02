@@ -21,8 +21,9 @@ struct SessionRecord: Codable, Identifiable {
     var parserVersion = MusicXMLParser.version
     var creationKey: UUID? = nil
     var canResumePractice: Bool {
-        attempt.studyMode == .practice && (attempt.status != "submitted" ||
-            selfAssessment?.isCompleted != true || practiceEdits != nil || selfAssessmentSave != nil)
+        // A submitted answer belongs to history, even before self-assessment.
+        // Only an unsubmitted draft occupies the one Practice resume slot.
+        attempt.studyMode == .practice && ["ready", "in_progress"].contains(attempt.status)
     }
     var blocksNewExam: Bool {
         attempt.studyMode == .exam && attempt.examRatingSnapshot != nil &&

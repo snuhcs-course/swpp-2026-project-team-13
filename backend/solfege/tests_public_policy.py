@@ -5,6 +5,16 @@ from django.test import SimpleTestCase, override_settings
 
 
 class PublicPolicyTests(SimpleTestCase):
+    def test_proxy_allows_only_known_public_policy_paths_and_still_blocks_admin(self):
+        import ipaddress
+        with override_settings(TRUSTED_PROXIES=[ipaddress.ip_network('127.0.0.1/32')]):
+            # Use a nonexistent policy directory: 503 proves the public view,
+            # rather than the proxy's blanket 404, handled the request.
+            with tempfile.TemporaryDirectory() as tmp, override_settings(POLICY_ROOT=Path(tmp)):
+                for path in ('/legal/privacy/', '/legal/terms/'):
+                    self.assertEqual(self.client.get(path).status_code,503)
+                for path in ('/admin/', '/legal/unknown/'):
+                    self.assertEqual(self.client.get(path).status_code,404)
     def test_drafts_are_not_presented_as_final_policies(self):
         with tempfile.TemporaryDirectory(prefix='policy-draft-') as tmp,override_settings(POLICY_ROOT=Path(tmp)):
             response=self.client.get('/legal/privacy/')

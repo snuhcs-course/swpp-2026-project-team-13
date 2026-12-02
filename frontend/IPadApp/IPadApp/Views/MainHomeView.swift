@@ -53,7 +53,7 @@ struct MainHomeView: View {
             if offline { statusChip("연결 안 됨", color: .orange) }
             else if model.demo && model.connected { statusChip("로컬 데모", color: SolfegeTheme.green) }
             barButton("연습 기록", icon: "clock.arrow.circlepath", id: "home-history") { model.navigate(.history) }
-            barButton("설정", icon: "slider.horizontal.3", id: "home-settings") { model.navigate(.settings) }
+            barButton("설정", icon: "gearshape", id: "home-settings") { model.navigate(.settings) }
             if let profile = model.profile {
                 Button { model.navigate(.profile) } label: { Avatar(name: profile.displayName, size: 32, fill: .white).frame(width: 44, height: 44).contentShape(Rectangle()) }
                     .buttonStyle(.plain).disabled(locked)
@@ -84,7 +84,7 @@ struct MainHomeView: View {
     }
     @ViewBuilder private var notice: some View {
         if offline {
-            noticeCard(title: "학습 공간에 연결해 주세요", detail: "설정에서 로컬 데모를 시작하거나 서버를 연결할 수 있어요.", action: "연결 설정 열기", id: "home-open-settings") { model.navigate(.settings) }
+            noticeCard(title: "학습 공간에 연결해 주세요", detail: "인터넷 연결을 확인한 뒤 다시 시도해 주세요.", action: "설정 열기", id: "home-open-settings") { model.navigate(.settings) }
         } else if let record = resumable {
             noticeCard(title: "풀던 문제 이어서 하기", detail: record.attempt.question.title, action: "계속하기", id: "home-resume") { Task { await model.open(record) } }
         }

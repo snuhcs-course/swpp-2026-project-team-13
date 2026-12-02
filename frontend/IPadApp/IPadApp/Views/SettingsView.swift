@@ -5,12 +5,15 @@ struct SettingsView: View {
     @State private var document: ServiceDocument?
     @State private var confirmingDeletion = false
     @State private var confirmingLogout = false
+    @State private var confirmingReset = false
+    @State private var didReset = false
     @State private var address = ""
     var body: some View {
         VStack(spacing:0) {
             AccountPageHeader(title:"설정") { model.navigate(.main) }
+            GeometryReader { geometry in
             ScrollView {
-                VStack(alignment:.leading,spacing:25) {
+                VStack(alignment:.leading,spacing:20) {
                     if let user=model.profile {
                         HStack(spacing:14) {
                             AccountAvatar(name:user.displayName,size:56)
@@ -19,9 +22,13 @@ struct SettingsView: View {
                                 if let username=user.username { Text(username).font(.system(size:14)).foregroundStyle(SolfegeTheme.muted) }
                             }
                             Spacer()
-                            Button { model.navigate(.profile) } label: { Label("내 프로필",systemImage:"chevron.right").labelStyle(.titleAndIcon) }
-                                .font(.system(size:14,weight:.semibold)).foregroundStyle(SolfegeTheme.violet)
                         }.padding(.bottom,3)
+                    } else {
+                        HStack(spacing:14) {
+                            Image(systemName:"person.crop.circle").font(.system(size:42)).foregroundStyle(SolfegeTheme.muted)
+                            Text("로그인하지 않았어요").font(.system(size:19,weight:.semibold))
+                            Spacer()
+                        }.frame(minHeight:56)
                     }
                     AccountGroup {
                         HStack(spacing:13) {
@@ -33,36 +40,44 @@ struct SettingsView: View {
                             }.labelsHidden().pickerStyle(.menu).tint(SolfegeTheme.muted).accessibilityIdentifier("instrument-voice")
                         }.frame(minHeight:54)
                     }
+                    AccountGroup {
+                        AccountSettingsRow(title:"미니게임 진행 상황 초기화",icon:"arrow.counterclockwise") { confirmingReset=true }
+                    }
                     AccountGroup(title:"안내") {
                         documentRow(.terms,icon:"doc.text"); Divider()
                         documentRow(.privacy,icon:"hand.raised"); Divider()
                         documentRow(.licenses,icon:"book"); Divider()
                         documentRow(.contact,icon:"envelope")
                     }
-                    if model.profile != nil && !model.demo {
-                        AccountGroup(title:"계정") {
+                    AccountGroup(title:"계정") {
+                        if model.profile != nil && !model.demo {
                             AccountSettingsRow(title:"로그아웃") { confirmingLogout=true }
+                                .accessibilityIdentifier("logout-account")
                             Divider()
                             AccountSettingsRow(title:"계정 삭제",destructive:true) { confirmingDeletion=true }
                                 .accessibilityIdentifier("delete-account")
-                        }.disabled(model.authenticating)
-                    }
+                        } else { AccountSettingsRow(title:"로그인",icon:"person") { model.navigate(.main) } }
+                    }.disabled(model.authenticating)
                     Text("solfège \(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "1.0") · \(Bundle.main.object(forInfoDictionaryKey:"CFBundleVersion") as? String ?? "")")
                         .font(.system(size:12)).foregroundStyle(SolfegeTheme.muted)
                     #if DEBUG
                     if DeploymentConfiguration.developmentToolsEnabled {
                         AccountGroup(title:"개발 도구") {
-                            Toggle("로컬 데모 사용",isOn:Binding(get:{model.demo},set:{value in Task { await model.setDemoMode(value) }}))
-                                .accessibilityIdentifier("use-local-demo")
                             TextField("API 기준 주소",text:$address).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder).accessibilityIdentifier("api-base-url")
                             Button("연결") { model.server=address; Task { await model.connect() } }.padding(.vertical,12)
                         }
                     }
                     #endif
-                }.padding(.horizontal,28).padding(.vertical,32).frame(maxWidth:856).frame(maxWidth:.infinity)
+                }.padding(.vertical,28)
+                    .frame(width:min(1040,max(0,geometry.size.width-2*max(24,geometry.size.width*0.10))))
+                    .frame(maxWidth:.infinity)
             }.scrollBounceBehavior(.basedOnSize)
+            }
         }.background(Color(red:0.985,green:0.985,blue:0.993)).foregroundStyle(SolfegeTheme.ink)
-            .sheet(item:$document) { PolicyInformationView(document:$0) }
+            .sheet(item:$document) { selected in
+                if selected == .contact { SupportMessageView(model:model) }
+                else { PolicyInformationView(document:selected) }
+            }
             .alert("로그아웃할까요?",isPresented:$confirmingLogout) {
                 Button("취소",role:.cancel) { }
                 Button("로그아웃",role:.destructive) { Task { await model.logout() } }
@@ -72,6 +87,11 @@ struct SettingsView: View {
                 Button("삭제",role:.destructive) { Task { await model.deleteAccount() } }
             } message: { Text("계정과 서버의 응시·답안·채점 결과, 이 iPad의 필기와 연습 기록이 삭제되며 되돌릴 수 없어요.") }
             .onAppear { address=model.server }
+            .alert("미니게임 진행 상황을 초기화할까요?",isPresented:$confirmingReset) {
+                Button("취소",role:.cancel) { }
+                Button("초기화",role:.destructive) { Task { didReset = await model.resetMinigameProgress() } }
+            } message: { Text("클리어한 스테이지가 초기화돼요. 연습 기록과 시험 결과는 유지돼요.") }
+            .alert("미니게임 진행 상황을 초기화했어요",isPresented:$didReset) { Button("확인",role:.cancel) { } }
     }
     private func documentRow(_ value:ServiceDocument,icon:String) -> some View {
         AccountSettingsRow(title:value.title,icon:icon) { document=value }

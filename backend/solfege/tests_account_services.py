@@ -87,6 +87,15 @@ class ActivityTests(AccountFixture):
     now=datetime(2026,12,1,10,tzinfo=ZONE)
     path='/api/v1/me/activity/'
 
+    def test_unsubmitted_drafts_are_hidden_but_submitted_self_assessment_is_retained(self):
+        for state in ('ready', 'in_progress'):
+            draft,_ = self.attempt(mode='practice')
+            Attempt.objects.filter(pk=draft.pk).update(status=state,submitted_at=None,submitted_answer=None)
+        pending,_ = self.attempt(mode='practice')
+        data = self.activity()
+        self.assertEqual([row['id'] for row in data['records']], [str(pending.pk)])
+        self.assertFalse(data['records'][0]['completed'])
+
     def activity(self, **query):
         with patch('solfege.activity.timezone.now',return_value=self.now):
             response=self.client.get(self.path,{'month':'2026-12',**query})

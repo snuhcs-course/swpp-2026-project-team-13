@@ -71,8 +71,10 @@ struct HistoryView: View {
             GeometryReader { proxy in
                 ScrollView {
                     if proxy.size.width >= 880 {
-                        HStack(alignment:.top,spacing:42) { historyList; summary.frame(width:240) }
-                            .padding(36).frame(maxWidth:1200).frame(maxWidth:.infinity)
+                        HStack(alignment:.top,spacing:42) {
+                            historyList.frame(width:max(0,proxy.size.width-96-42-240))
+                            summary.frame(width:240)
+                        }.padding(.horizontal,48).padding(.vertical,32).frame(maxWidth:.infinity)
                     } else {
                         VStack(alignment:.leading,spacing:28) { historyList; summary }.padding(24)
                     }
@@ -85,7 +87,7 @@ struct HistoryView: View {
     private var historyList: some View {
         VStack(alignment:.leading,spacing:0) {
             ViewThatFits {
-                HStack(spacing:20) { monthSelector; Spacer(); filterPicker }
+                HStack(spacing:20) { monthSelector; Spacer(minLength:16); filterPicker }.frame(maxWidth:.infinity)
                 VStack(alignment:.leading,spacing:15) { monthSelector; filterPicker }
             }.padding(.bottom,20)
             if let error=model.activityError {
@@ -176,7 +178,7 @@ private struct AccountHistoryRow: View {
     private var status: String {
         if record.completed { return record.mode == "practice" ? "자기채점 완료" : "채점 완료" }
         if record.gradingStatus == "failed" { return "채점 재시도 필요" }
-        if record.status == "submitted" { return record.mode == "exam" ? "채점 중" : "자기채점 중" }
+        if record.status == "submitted" { return record.mode == "exam" ? "채점 중" : "자가채점 대기" }
         return "진행 중"
     }
 }
@@ -190,9 +192,15 @@ struct AccountProfileView: View {
             AccountPageHeader(title:"내 프로필") { model.navigate(.main) }
             GeometryReader { proxy in
                 ScrollView {
-                    if proxy.size.width >= 850 {
-                        HStack(alignment:.top,spacing:27) { identity.frame(width:280); ratingAndStats }.padding(36).frame(maxWidth:1200).frame(maxWidth:.infinity)
-                    } else { VStack(spacing:24) { identity; ratingAndStats }.padding(24) }
+                    VStack(alignment:.leading,spacing:26) {
+                        Text("내 프로필").font(.system(size:30,weight:.bold)).accessibilityAddTraits(.isHeader)
+                        if proxy.size.width >= 850 {
+                            HStack(alignment:.top,spacing:27) {
+                                identity.frame(width:proxy.size.width*0.26)
+                                ratingAndStats
+                            }.frame(minHeight:max(540,proxy.size.height-140),alignment:.top)
+                        } else { VStack(spacing:24) { identity; ratingAndStats } }
+                    }.padding(.horizontal,proxy.size.width >= 850 ? 48 : 24).padding(.vertical,32).frame(maxWidth:.infinity,alignment:.leading)
                 }.scrollBounceBehavior(.basedOnSize)
             }
         }.foregroundStyle(SolfegeTheme.ink).background(SolfegeTheme.background)
@@ -224,9 +232,19 @@ struct AccountProfileView: View {
                 weeklyStat("Exam",value:model.accountActivity?.weekly.examCount,unit:"회")
                 weeklyStat("Practice",value:model.accountActivity?.weekly.practiceCount,unit:"문제")
             }
+            Spacer(minLength:0)
+            HStack {
+                Spacer()
+                Button {
+                    if model.needsAuthentication { model.navigate(.main) }
+                    else { Task { await model.startRecommendedExam() } }
+                } label: { Label("Exam으로",systemImage:"arrow.right").font(.system(size:16,weight:.semibold)).frame(minHeight:44) }
+                    .foregroundStyle(SolfegeTheme.violet).disabled(model.busy || model.checkingAIConsent)
+                    .accessibilityIdentifier("profile-open-exam")
+            }
             if let error=model.activityError { AccountLoadError(message:error) { Task { await model.refreshActivity(month:month) } } }
             else if model.activityLoading && model.accountActivity == nil { ProgressView("연습 현황을 불러오는 중") }
-        }.frame(maxWidth:.infinity)
+        }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.topLeading)
     }
     private func weeklyStat(_ label:String,value:Int?,unit:String) -> some View {
         VStack(alignment:.leading,spacing:12) { Text(label).font(.system(size:13)).foregroundStyle(SolfegeTheme.muted)
@@ -256,27 +274,36 @@ struct AISharingConsentView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment:.leading,spacing:22) {
-                    Image(systemName:"hand.raised").font(.system(size:30)).foregroundStyle(SolfegeTheme.violet)
-                    Text("AI 채점을 위한\n답안 전송 안내").font(.system(size:28,weight:.bold))
-                    Text("Exam에서는 외부 AI가 손으로 쓴 답안을 읽고 채점해요.").font(.system(size:17)).lineSpacing(5)
-                    VStack(alignment:.leading,spacing:15) {
+                VStack(alignment:.leading,spacing:14) {
+                    HStack(spacing:12) {
+                        Image(systemName:"hand.raised").font(.system(size:24)).foregroundStyle(SolfegeTheme.violet)
+                        Text("AI 채점을 위한 답안 전송 안내").font(.system(size:24,weight:.bold))
+                    }
+                    Text("Exam에서는 외부 AI가 손으로 쓴 답안을 읽고 채점해요.").font(.system(size:15)).lineSpacing(3)
+                    VStack(alignment:.leading,spacing:12) {
                         consentLine("전송하는 정보","필기 답안 이미지, 정답 악보, 이번 채점 결과와 최근 Exam 최대 8회의 오류 관찰 요약")
                         consentLine("전송 경로","solfège 서버 → OpenRouter → 외부 AI 모델 제공업체")
                         consentLine("이용 목적","답안 인식·채점과 짧은 개인 피드백 제공")
-                    }.padding(20).frame(maxWidth:.infinity,alignment:.leading).background(SolfegeTheme.soft,in:RoundedRectangle(cornerRadius:16))
-                    Text("동의해야 AI 채점을 이용할 수 있어요. Practice와 미니게임은 이 동의 없이 이용할 수 있어요.").font(.system(size:14)).foregroundStyle(SolfegeTheme.muted).lineSpacing(4)
+                    }.padding(16).frame(maxWidth:.infinity,alignment:.leading).background(SolfegeTheme.soft,in:RoundedRectangle(cornerRadius:16))
+                    Text("동의해야 AI 채점을 이용할 수 있어요. Practice와 미니게임은 이 동의 없이 이용할 수 있어요.").font(.system(size:13)).foregroundStyle(SolfegeTheme.muted).lineSpacing(3)
                     Button("개인정보처리방침") { document = .privacy }.font(.system(size:14,weight:.semibold))
                     if let error=model.aiConsentError { Text(error).font(.system(size:14)).foregroundStyle(SolfegeTheme.danger) }
+                }.padding(24).frame(maxWidth:680).frame(maxWidth:.infinity)
+            }
+            .safeAreaInset(edge:.bottom,spacing:0) {
+                VStack(spacing:4) {
                     Button { Task { await model.acceptAIConsent() } } label: {
                         HStack { if model.acceptingAIConsent { ProgressView().tint(.white) }; Text("동의하고 시작하기") }.frame(maxWidth:.infinity)
                     }.buttonStyle(PrimaryButton()).disabled(model.acceptingAIConsent).accessibilityIdentifier("accept-ai-sharing")
                     Button("돌아가기",action:model.cancelAIConsent).frame(maxWidth:.infinity,minHeight:40).disabled(model.acceptingAIConsent)
-                }.padding(32).frame(maxWidth:620).frame(maxWidth:.infinity)
+                }.padding(.horizontal,24).padding(.top,12).padding(.bottom,8).frame(maxWidth:680).frame(maxWidth:.infinity).background(.white)
             }.navigationTitle("AI 채점").navigationBarTitleDisplayMode(.inline)
-        }.interactiveDismissDisabled(model.acceptingAIConsent).sheet(item:$document) { PolicyInformationView(document:$0) }
+        }.presentationDetents([.large]).interactiveDismissDisabled(model.acceptingAIConsent).sheet(item:$document) { PolicyInformationView(document:$0) }
     }
     private func consentLine(_ title:String,_ text:String) -> some View {
-        VStack(alignment:.leading,spacing:5) { Text(title).font(.system(size:13,weight:.semibold)).foregroundStyle(SolfegeTheme.deepViolet); Text(text).font(.system(size:14)).lineSpacing(4) }
+        HStack(alignment:.top,spacing:12) {
+            Text(title).font(.system(size:13,weight:.semibold)).foregroundStyle(SolfegeTheme.deepViolet).frame(width:86,alignment:.leading)
+            Text(text).font(.system(size:14)).lineSpacing(3).fixedSize(horizontal:false,vertical:true).frame(maxWidth:.infinity,alignment:.leading)
+        }
     }
 }

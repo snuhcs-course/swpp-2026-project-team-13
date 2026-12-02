@@ -6,6 +6,21 @@ final class PianoAudioGraph {
     private(set) var engine = AVAudioEngine()
     private(set) var piano = AVAudioUnitSampler()
     private(set) var click = AVAudioUnitSampler()
+    private var outputGain: Float = 1
+
+    // Quiescing I/O before sequence edits is essential. Ease the mixer down
+    // before pausing instead of cutting a non-zero piano waveform. This bounded
+    // 12 ms transition has no callbacks/tasks that can stop a newer request.
+    func fadeBeforePause() {
+        guard engine.isRunning, !engine.isInManualRenderingMode else { return }
+        let initial = engine.mainMixerNode.outputVolume
+        guard initial > 0 else { return }
+        for step in 1...6 {
+            engine.mainMixerNode.outputVolume = initial * Float(6-step)/6
+            Thread.sleep(forTimeInterval:0.002)
+        }
+    }
+    func restoreOutputGain() { engine.mainMixerNode.outputVolume = outputGain }
     // This owner covers sampler-only players too, not just sequenced playback.
     // Quiesce callbacks before any of the attached node properties are released.
     deinit { engine.stop() }
@@ -26,7 +41,8 @@ final class PianoAudioGraph {
         if let clickURL {
             try load(clickURL,label:"예비박") { try click.loadAudioFiles(at:[clickURL]) }
         }
-        engine.mainMixerNode.outputVolume = gain
+        outputGain = gain
+        restoreOutputGain()
         if let offlineFormat {
             try engine.enableManualRenderingMode(.offline,format:offlineFormat,maximumFrameCount:4096)
         }

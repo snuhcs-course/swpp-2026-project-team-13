@@ -7,9 +7,9 @@ final class DeploymentConfigurationTests: XCTestCase {
         XCTAssertEqual(actual.server,DeploymentConfiguration.productionAPI)
         XCTAssertFalse(actual.demo)
     }
-    func testExplicitDevelopmentModeRetainsItsOwnConnection() {
+    func testDevelopmentModeRetainsItsServerButNeverRestoresTheLegacyDemo() {
         let actual = DeploymentConfiguration.initialConnection(savedServer:"http://localhost:8000/api/v1/",savedDemo:true,development:true)
         XCTAssertEqual(actual.server,"http://localhost:8000/api/v1/")
-        XCTAssertTrue(actual.demo)
+        XCTAssertFalse(actual.demo)
     }
 }

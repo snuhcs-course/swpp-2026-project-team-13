@@ -7,11 +7,13 @@ import AVFoundation
 // import destinations. Only full shutdown/recovery releases this object.
 @MainActor final class PianoSequenceTransport {
     private let engine: AVAudioEngine
+    private let graph: PianoAudioGraph
     let sequencer: AVAudioSequencer
     let pianoTrack: AVMusicTrack
     private let clickTrack: AVMusicTrack
     private var previousEnd = 0.0
     init(graph: PianoAudioGraph) {
+        self.graph=graph
         engine=graph.engine
         let player=AVAudioSequencer(audioEngine:graph.engine)
         sequencer=player
@@ -69,10 +71,11 @@ import AVFoundation
     }
     // Live keys can resume output without restarting the reference timeline.
     func startOutput() throws {
+        graph.restoreOutputGain()
         if !engine.isRunning { engine.prepare(); try engine.start() }
     }
     // Never restart implicitly or swallow an I/O start error in stop().
-    func stop() { engine.pause(); sequencer.stop() }
+    func stop() { graph.fadeBeforePause(); engine.pause(); sequencer.stop() }
     // A view/model can disappear after pause without calling full shutdown.
     // Stop this exact engine before stored properties release MusicSequence;
     // its render callback must never outlive the sequence it references.

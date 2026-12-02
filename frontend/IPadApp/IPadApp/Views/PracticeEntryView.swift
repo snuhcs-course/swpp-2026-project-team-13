@@ -54,9 +54,9 @@ struct PracticeEntryView: View {
         Button { Task { await model.open(record) } } label: {
             HStack(spacing: 12) {
                 VStack(alignment:.trailing,spacing:6) { resumeTitle; resumeDetail(record) }
-                    .frame(maxWidth:390,alignment:.trailing)
+                    .fixedSize(horizontal:false,vertical:true)
                 Image(systemName: "chevron.right").font(.system(size: 16)).foregroundStyle(SolfegeTheme.violet)
-            }.padding(.horizontal,21).padding(.vertical,16).frame(minHeight:76)
+            }.fixedSize(horizontal:true,vertical:false).padding(.horizontal,21).padding(.vertical,16).frame(minHeight:76)
                 .background(SolfegeTheme.soft,in:RoundedRectangle(cornerRadius:14)).contentShape(Rectangle())
         }.buttonStyle(.plain).frame(maxWidth:.infinity,alignment:.trailing).accessibilityIdentifier("practice-resume")
     }

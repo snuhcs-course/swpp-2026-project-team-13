@@ -31,6 +31,10 @@ import PencilKit
     @Published var selectedMode: StudyMode = .practice
     @Published var session: SessionRecord?
     @Published var history: [SessionRecord] = []
+    @Published private(set) var resultFromHistory = false
+    var resultIsReadOnly: Bool {
+        resultFromHistory && (session?.attempt.studyMode == .practice ? session?.selfAssessment?.isCompleted == true : true)
+    }
     @Published var accountActivity: AccountActivity?
     @Published var activityLoading = false
     @Published var activityError: String?
@@ -115,7 +119,7 @@ import PencilKit
         if dailyPracticeItem != nil { return .dailyTraining }
         return selectedQuestion?.collection == "classical" ? .classical : .practiceQuestions
     }
-    var resultLibraryScreen: Screen { session?.attempt.studyMode != .practice ? .main : dailyPracticeItem != nil ? .dailyTraining : session?.attempt.question.collection == "classical" ? .classical : .home }
+    var resultLibraryScreen: Screen { resultFromHistory ? .history : session?.attempt.studyMode != .practice ? .main : dailyPracticeItem != nil ? .dailyTraining : session?.attempt.question.collection == "classical" ? .classical : .home }
     var canChooseNextExam: Bool {
         session?.attempt.studyMode == .exam && session?.attempt.status == "submitted" && session?.grading?.status == "completed"
     }
@@ -193,7 +197,7 @@ import PencilKit
         if !isLocked { saveDrawing(drawing.canvas.drawing) }
         player.stopForPreparation(); drawing.freeze(true)
         operationGeneration = UUID(); busy = false; pollGeneration = UUID()
-        api = nil; store = nil; profile = nil; questions = []; history = []; session = nil; practiceResumeId = nil
+        api = nil; store = nil; profile = nil; questions = []; history = []; session = nil; practiceResumeId = nil; resultFromHistory = false
         accountActivity = nil; activityError = nil; activityLoading = false; activityRequest = UUID()
         consentState = nil; showingAIConsent = false; acceptingAIConsent = false; checkingAIConsent = false; consentContinuation = nil; aiConsentError = nil
         classicalQuestions = []; classicalLoaded = false; classicalPage = 0; classicalHasNextPage = false; selectedComposer = nil; selectedPracticeLevel = nil; recommendedExam = nil
@@ -501,12 +505,14 @@ import PencilKit
         }
     }
     func choose(_ id: UUID, mode: StudyMode = .exam) async {
+        resultFromHistory = false
         await run("문제 안내를 불러오는 중") {
             guard let api = self.api else { return }; let question = try await api.question(id)
             try question.validate(); self.selectedQuestion = question; self.selectedMode = question.collection == "classical" ? .practice : mode; self.screen = .question
         }
     }
     func startRecommendedExam() async {
+        resultFromHistory = false
         guard await requireAIConsent(then:.exam) else { return }
         guard !busy, !authenticating else { return }
         if pendingCreation { await recoverPending(); return }
@@ -701,6 +707,7 @@ import PencilKit
         }
     }
     func begin() async {
+        resultFromHistory = false
         await run("새 연습을 준비하는 중") {
             if self.selectedMode == .exam, let selected = self.selectedQuestion,
                let record = self.history.first(where: {
@@ -1018,7 +1025,7 @@ import PencilKit
         }
     }
     func togglePracticeError(measure: Int, type: SelfAssessmentErrorType) {
-        guard !busy, var record = session, record.attempt.studyMode == .practice, record.selfAssessmentSave == nil,
+        guard !resultIsReadOnly, !busy, var record = session, record.attempt.studyMode == .practice, record.selfAssessmentSave == nil,
               record.attempt.status == "submitted", let review = record.selfAssessment else { return }
         do {
             record.practiceEdits = try SelfAssessmentEdits.toggling(practiceErrors,measure:measure,type:type,measureCount:record.attempt.question.measureCount)
@@ -1027,6 +1034,7 @@ import PencilKit
         } catch { report(error) }
     }
     func savePracticeAssessment(completed: Bool) async {
+        guard !resultIsReadOnly else { return }
         await run("자기채점 기록을 저장하는 중") {
             guard let api = self.api, var record = self.session, record.attempt.studyMode == .practice,
                   let review = record.selfAssessment, let answerId = record.attempt.submittedAnswerId else { return }
@@ -1069,8 +1077,8 @@ import PencilKit
         do { try persist(record) } catch { report(error) }
     }
     @discardableResult func finishPracticeAssessment() async -> Bool {
-        guard !busy, let id = session?.id, session?.attempt.studyMode == .practice, !practiceHasConflict else { return false }
-        let dailyIndex = dailyPracticeItem?.id
+        guard !resultIsReadOnly, !busy, let id = session?.id, session?.attempt.studyMode == .practice, !practiceHasConflict else { return false }
+        let dailyIndex = resultFromHistory ? nil : dailyPracticeItem?.id
         if session?.selfAssessment?.isCompleted != true || session?.practiceEdits != nil || session?.selfAssessmentSave != nil {
             await savePracticeAssessment(completed:true)
             // First reconcile an interrupted temporary-save operation using its
@@ -1091,8 +1099,23 @@ import PencilKit
     }
     func leavePracticeReview() {
         releaseCompletedContent()
-        if dailyPracticeItem != nil { exitDailyItem() }
+        if !resultFromHistory, dailyPracticeItem != nil { exitDailyItem() }
         else { navigate(resultLibraryScreen) }
+    }
+    @discardableResult func leaveWritingScreen(to target: Screen) -> Bool {
+        guard !busy, let store else { return false }
+        if !isLocked { saveDrawing(drawing.canvas.drawing) }
+        guard !saveFailed else { return false }
+        player.pause()
+        do {
+            if let record=session {
+                try persist(record)
+                if record.canResumePractice {
+                    try store.savePracticeResume(record.id); practiceResumeId=record.id
+                }
+            }
+            navigate(target); return true
+        } catch { report(error); return false }
     }
     func keepLocalPracticeEdits() {
         guard !busy, var record = session, record.selfAssessmentSave == nil, let review = record.selfAssessment else { return }
@@ -1109,7 +1132,7 @@ import PencilKit
     }
     func navigate(_ target: Screen) {
         if target != .exam { closeWritingTutorial(resumePlayback: false) }
-        if screen == .result, target != .result { releaseCompletedContent(); levelTestDetail = false }
+        if screen == .result, target != .result { releaseCompletedContent(); levelTestDetail = false; resultFromHistory = false }
         if target != .exam { player.invalidateAudio() }
         // Leaving for a library or home ends the Daily Training run; its progress stays saved.
         if [.main, .home, .practiceLevels, .practiceQuestions, .classical, .dailyTraining].contains(target) { daily.activeIndex = nil }
@@ -1127,6 +1150,22 @@ import PencilKit
 }
 
 extension AppModel {
+    func sendSupportMessage(_ draft: SupportMessageDraft, key: UUID) async throws -> SupportMessageReceipt {
+        if !demo, connected, let api { return try await api.sendSupportMessage(draft,key:key) }
+        guard let base=URL(string:server) else { throw SolfegeError.configuration("문의 서버 주소를 확인해 주세요.") }
+        return try await HTTPExamAPI(base:base,session:httpSession).sendSupportMessage(draft,key:key)
+    }
+
+    func resetMinigameProgress() async -> Bool {
+        var saved = false
+        await run("미니게임 진행 상황을 초기화하는 중") {
+            let root = try LocalStore(scope:self.rhythmConnection?.scope ?? "drill-stairs-guest").root
+            try DrillStairsStore(root:root).save(DrillStairsProgress())
+            saved = true
+        }
+        return saved
+    }
+
     private func requireAIConsent(then continuation: ConsentContinuation) async -> Bool {
         if demo { return true }
         if consentState?.isCurrent == true { return true }
@@ -1185,7 +1224,7 @@ extension AppModel {
     private func localActivity(month: String) -> AccountActivity {
         let now=Date(), cal=ActivityCalendar.seoul
         let week=cal.dateInterval(of:.weekOfYear,for:now)!
-        let facts=history.map { record -> AccountActivityRecord in
+        let facts=history.filter { $0.attempt.status == "submitted" }.map { record -> AccountActivityRecord in
             let done=record.attempt.studyMode == .practice ? record.selfAssessment?.isCompleted == true : record.grading?.status == "completed"
             let completedAt=record.attempt.studyMode == .practice ? record.selfAssessment?.completedAt : record.grading?.updatedAt
             return AccountActivityRecord(id:record.id,mode:record.attempt.studyMode.rawValue,title:record.attempt.question.title,
@@ -1207,6 +1246,8 @@ extension AppModel {
             count:selected.count,hasNext:false,page:1,records:Array(selected.prefix(50)),serverTime:now)
     }
     func openActivityRecord(_ item: AccountActivityRecord) async {
+        resultFromHistory = true; levelTestDetail = true
+        defer { if screen != .result { resultFromHistory = false; levelTestDetail = false } }
         if let local=history.first(where:{$0.id == item.id}) { await open(local); return }
         await run("연습 결과를 불러오는 중") {
             guard let api=self.api, let store=self.store else { return }

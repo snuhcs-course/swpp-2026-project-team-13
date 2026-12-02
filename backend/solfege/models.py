@@ -242,3 +242,16 @@ class RhythmPlay(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["user", "client_play_id"], name="rhythm_play_client_unique")]
+
+
+class SupportMessage(models.Model):
+    """Private support inbox; anonymous reports carry no account identity."""
+    id = models.UUIDField(primary_key=True, editable=False)
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, null=True, blank=True)
+    title = models.CharField(max_length=120)
+    body = models.TextField(max_length=4000)
+    resolved = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ["-created_at"]

@@ -66,7 +66,6 @@ struct ExamView: View {
             if let template = model.template {
                 AnswerCanvas(template: template, drawing: drawing, layout: attempt?.question.sheetLayout)
                     .frame(width: width)
-                    .overlay { if let layout=attempt?.question.sheetLayout { ActiveWritingMeasures(layout:layout,range:activeMeasures) } }
                     .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.black.opacity(0.06)))
                     .shadow(color: .black.opacity(0.04), radius: 12, y: 4).tutorialTarget(.notation)
             } else {

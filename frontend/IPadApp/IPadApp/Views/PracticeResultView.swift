@@ -40,7 +40,7 @@ struct PracticeResultView: View {
         return referenceReady && model.submittedImage != nil && model.mainScore != nil
     }
     private var editingEnabled: Bool {
-        !model.busy && model.session?.selfAssessment != nil && model.session?.selfAssessmentSave == nil && !model.practiceHasConflict
+        !model.resultIsReadOnly && !model.busy && model.session?.selfAssessment != nil && model.session?.selfAssessmentSave == nil && !model.practiceHasConflict
     }
     var body: some View {
         VStack(spacing:12) {
@@ -53,7 +53,7 @@ struct PracticeResultView: View {
                 scorePanel(title:"정답 악보",reference:true)
                 scorePanel(title:"내 악보",reference:false)
             }.frame(maxHeight:.infinity)
-            footer
+            if !model.resultIsReadOnly { footer }
         }
         .padding(.horizontal,24).padding(.vertical,12).background(.white)
         .overlayPreferenceValue(ReviewMeasureAnchors.self) { anchors in
@@ -110,10 +110,11 @@ struct PracticeResultView: View {
     private var header: some View {
         HStack(spacing:12) {
             Button { stopListening(release:true); selectedMeasure = nil; model.leavePracticeReview() } label: {
-                Label(model.dailyPracticeItem == nil ? "Practice" : "오늘의 트레이닝",systemImage:"chevron.left").labelStyle(.titleAndIcon)
+                Label(model.resultFromHistory ? "연습 기록" : model.dailyPracticeItem == nil ? "Practice" : "오늘의 트레이닝",systemImage:"chevron.left").labelStyle(.titleAndIcon)
             }.disabled(model.busy).accessibilityIdentifier("result-leave")
                 .frame(width:154,alignment:.leading)
-            (Text("내 악보에서 ").foregroundColor(SolfegeTheme.ink)
+            (model.resultIsReadOnly ? Text("연습 결과").foregroundColor(SolfegeTheme.ink) :
+             Text("내 악보에서 ").foregroundColor(SolfegeTheme.ink)
              + Text("틀린 마디").foregroundColor(SolfegeTheme.deepViolet)
              + Text("를 선택해주세요.").foregroundColor(SolfegeTheme.ink))
                 .font(.system(size:instructionFontSize,weight:.bold))
@@ -147,7 +148,7 @@ struct PracticeResultView: View {
                     stopListening()
                     guard editingEnabled else { return }
                     selectedMeasure = selectedMeasure == measure ? nil : measure
-                }
+                }.disabled(model.resultIsReadOnly)
             } else {
                 VStack(spacing:8) {
                     if !model.busy && model.session?.attempt.status == "submitted" {

@@ -10,6 +10,7 @@ import FoundationNetworking
     func contentAsset(_ asset: ContentAsset) async throws -> Data
     func saveRhythmPlay(_ record: RhythmPlayRecord) async throws -> RhythmReceipt
     func profile() async throws -> UserProfile
+    func sendSupportMessage(_ draft: SupportMessageDraft, key: UUID) async throws -> SupportMessageReceipt
     func accountActivity(month: String, page: Int) async throws -> AccountActivity
     func aiConsent() async throws -> AIConsentState
     func acceptAIConsent() async throws -> AIConsentState
@@ -41,6 +42,9 @@ import FoundationNetworking
 }
 
 extension ExamAPI {
+    func sendSupportMessage(_ draft: SupportMessageDraft, key: UUID) async throws -> SupportMessageReceipt {
+        throw SolfegeError.unsupported("문의 접수를 지원하는 서버로 업데이트해 주세요.")
+    }
     func accountActivity(month: String, page: Int) async throws -> AccountActivity { throw SolfegeError.unsupported("연습 기록을 지원하는 서버로 업데이트해 주세요.") }
     func aiConsent() async throws -> AIConsentState { throw SolfegeError.unsupported("AI 답안 전송 동의를 지원하는 서버로 업데이트해 주세요.") }
     func acceptAIConsent() async throws -> AIConsentState { throw SolfegeError.unsupported("AI 답안 전송 동의를 지원하는 서버로 업데이트해 주세요.") }
@@ -192,6 +196,14 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
         return try ContractJSON.decoder().decode(T.self, from: await execute(request, limit: 2 * 1024 * 1024))
     }
     func profile() async throws -> UserProfile { try await json("me/") }
+    func sendSupportMessage(_ draft: SupportMessageDraft, key: UUID) async throws -> SupportMessageReceipt {
+        let value = try draft.validated()
+        let r = try request(endpoint("support/messages/"),method:"POST",authenticated:!token.isEmpty,
+                            body:ContractJSON.encoder().encode(value),contentType:"application/json",key:key)
+        let receipt = try ContractJSON.decoder().decode(SupportMessageReceipt.self,from:await execute(r,limit:32_768,retry:false))
+        guard receipt.id == key else { throw SolfegeError.transport("문의 접수 결과를 확인하지 못했어요.") }
+        return receipt
+    }
     func aiConsent() async throws -> AIConsentState { try await json("me/ai-consent/") }
     func acceptAIConsent() async throws -> AIConsentState {
         struct Consent: Encodable { let version = AIConsentState.currentVersion; let accepted = true }

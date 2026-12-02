@@ -25,7 +25,7 @@ struct EchoIntervalStageView: View {
                     .frame(maxWidth:.infinity,maxHeight:.infinity)
                     .overlay(alignment:.bottom) {
                         if game.phase == .completed || game.phase == .failed {
-                            Text(game.phase == .completed ? "스테이지 클리어!" : "하트를 모두 사용했어요")
+                            Text(game.phase == .completed ? "스테이지 클리어!" : "한 번 더 도전해 볼까요?")
                                 .font(.system(size:25,weight:.bold)).padding(.horizontal,20).padding(.vertical,10)
                                 .background(.regularMaterial,in:Capsule()).offset(y:6)
                         }
@@ -196,15 +196,20 @@ private struct EchoDragonCharacter: View {
 
 private struct EchoDragonHearts: View {
     let remaining: Int
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         HStack(spacing:9) {
             ForEach(0..<3,id:\.self) { i in
                 ZStack {
-                    if i<remaining { EchoHeart().fill(Color(red:0.88,green:0.34,blue:0.40)) }
-                    else { EchoHeart().stroke(SolfegeTheme.muted.opacity(0.45),style:StrokeStyle(lineWidth:1.8,lineCap:.round,dash:[2.5,3])) }
+                    EchoHeart().stroke(SolfegeTheme.muted.opacity(i<remaining ? 0 : 0.45),style:StrokeStyle(lineWidth:1.8,lineCap:.round,dash:[2.5,3]))
+                    if i<remaining {
+                        EchoHeart().fill(Color(red:0.88,green:0.34,blue:0.40))
+                            .transition(reduceMotion ? .opacity : .scale(scale:1.5).combined(with:.offset(y:-18)).combined(with:.opacity))
+                    }
                 }.frame(width:27,height:25)
             }
-        }.accessibilityElement(children:.ignore).accessibilityLabel("남은 하트 \(remaining)개")
+        }.animation(.easeOut(duration:reduceMotion ? 0.15 : 0.4),value:remaining)
+            .accessibilityElement(children:.ignore).accessibilityLabel("남은 하트 \(remaining)개")
     }
 }
 

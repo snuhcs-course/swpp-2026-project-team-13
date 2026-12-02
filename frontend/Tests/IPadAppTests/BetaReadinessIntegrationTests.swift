@@ -3,6 +3,53 @@ import SwiftUI
 @testable import IPadApp
 
 @MainActor final class BetaReadinessIntegrationTests: XCTestCase {
+    func testSubmittedPracticeCanBeReviewedFromHistoryWithoutReopeningCompletedEdits() async throws {
+        let scope="beta-history-"+UUID().uuidString
+        let model=AppModel(demoScope:scope); model.demo=true
+        defer { model.player.pause(); try? LocalStore(scope:scope).removeAll() }
+        await model.connect()
+        let question=try XCTUnwrap(model.questions.first?.id)
+        await model.choose(question,mode:.practice); await model.begin(); await model.start(); model.player.pause(); await model.submit()
+        XCTAssertNil(model.error)
+        let submitted=try XCTUnwrap(model.session?.id)
+        XCTAssertNil(model.resumablePractice)
+        await model.refreshActivity(month:ActivityCalendar.monthKey(Date()))
+        let item=try XCTUnwrap(model.accountActivity?.records.first { $0.id == submitted })
+        XCTAssertFalse(item.completed)
+        // A new unsubmitted problem may replace the slot, never the submitted answer.
+        model.navigate(.home)
+        await model.choose(question,mode:.practice); await model.begin()
+        model.navigate(.history); await model.openActivityRecord(item)
+        XCTAssertNil(model.error); XCTAssertEqual(model.screen,.result)
+        XCTAssertTrue(model.resultFromHistory); XCTAssertFalse(model.resultIsReadOnly)
+        model.togglePracticeError(measure:1,type:.pitch)
+        let finished=await model.finishPracticeAssessment()
+        XCTAssertTrue(finished); XCTAssertEqual(model.screen,.history)
+        await model.openActivityRecord(item)
+        XCTAssertTrue(model.resultIsReadOnly)
+        let before=model.session?.selfAssessment
+        model.togglePracticeError(measure:2,type:.rhythm)
+        await model.savePracticeAssessment(completed:false)
+        XCTAssertNil(model.session?.practiceEdits)
+        XCTAssertEqual(model.session?.selfAssessment?.revision,before?.revision)
+        model.leavePracticeReview(); XCTAssertEqual(model.screen,.history)
+    }
+
+    func testResetClearsOnlyTheCurrentMinigameStairs() async throws {
+        let model=AppModel(demoScope:"beta-reset-"+UUID().uuidString); model.demo=true
+        await model.connect()
+        let root=try LocalStore(scope:try XCTUnwrap(model.rhythmConnection?.scope)).root
+        let store=try DrillStairsStore(root:root)
+        var progress=DrillStairsProgress(); progress.clear(1); progress.clear(2)
+        try store.save(progress)
+        let sentinel=root.appendingPathComponent("preserved-learning-record.txt")
+        try Data("keep".utf8).write(to:sentinel)
+        let reset=await model.resetMinigameProgress()
+        XCTAssertTrue(reset); XCTAssertTrue(try store.load().cleared.isEmpty)
+        XCTAssertFalse(try store.load().blackKeyPressed(above:1))
+        XCTAssertEqual(try Data(contentsOf:sentinel),Data("keep".utf8))
+        try FileManager.default.removeItem(at:sentinel)
+    }
     func testFixedStagesAndTheirScoresPrepareWithoutNetworkRequests() async throws {
         let config=URLSessionConfiguration.ephemeral; config.protocolClasses=[DeliveryAppProtocol.self]
         let http=URLSession(configuration:config)
@@ -48,7 +95,8 @@ import SwiftUI
         await model.connect(); XCTAssertNil(model.error)
         await model.refreshActivity(month:ActivityCalendar.monthKey(Date()))
         XCTAssertNil(model.activityError)
-        for size in [CGSize(width:1024,height:744),CGSize(width:1194,height:810)] {
+        model.demo=false // Render real-account actions, not the deliberately retained test fixture badge.
+        for size in [CGSize(width:1024,height:744),CGSize(width:1194,height:810),CGSize(width:1366,height:1000)] {
             for (name,view) in [("settings",AnyView(SettingsView(model:model))),
                                 ("history",AnyView(HistoryView(model:model))),
                                 ("profile",AnyView(AccountProfileView(model:model))),

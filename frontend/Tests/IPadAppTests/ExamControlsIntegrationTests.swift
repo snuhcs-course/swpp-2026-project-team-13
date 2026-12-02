@@ -193,7 +193,7 @@ import AVFoundation
         model.player.restore(PlaybackCursor(index:1,phase:"segment"))
         XCTAssertEqual(model.player.cursor.progressIndex,1)
     }
-    func testExplicitDevelopmentDemoTogglePersistsAcrossTabsAndAppModels() async throws {
+    func testADevelopmentInstallCannotRestoreTheOldSavedDemo() async throws {
         let defaults = UserDefaults.standard
         let saved = defaults.object(forKey:"sori.demo")
         defer { if let saved { defaults.set(saved,forKey:"sori.demo") } else { defaults.removeObject(forKey:"sori.demo") } }
@@ -203,7 +203,9 @@ import AVFoundation
         XCTAssertEqual(model.screen,.settings)
         model.navigate(.home); model.navigate(.settings)
         XCTAssertTrue(model.demo); XCTAssertTrue(defaults.bool(forKey:"sori.demo"))
-        let restored = AppModel(demoScope:demoScope,developmentTools:true); XCTAssertTrue(restored.demo)
+        let restored = AppModel(demoScope:demoScope,developmentTools:true); XCTAssertFalse(restored.demo)
+        // Demo remains an explicit test fixture, never an installed user's mode.
+        restored.demo = true
         await restored.connect()
         await restored.startRecommendedExam(); await restored.chooseExam(try XCTUnwrap(restored.examOffer?.choices.first { $0.category == "matched" && $0.questionId != nil })); await restored.begin()
         XCTAssertNil(restored.error); XCTAssertEqual(restored.session?.attempt.gradingMode,"demo")

@@ -15,13 +15,17 @@ struct PencilWritingExample: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var began=Date()
     private var scale: CGFloat { sheetFrame.width/CGFloat(layout.logicalWidth) }
+    private var staffSpace: CGFloat {
+        guard let staff=layout.systems.first, staff.staffLineY.count == 5 else { return 12 }
+        return CGFloat(staff.staffLineY[1]-staff.staffLineY[0])
+    }
     private var points: [CGPoint] {
         guard let staff=layout.systems.first, staff.barlineX.count >= 3, staff.staffLineY.count == 5 else { return [] }
         // The second bar is clear of the first bar's clef, key and meter.
         let left=staff.barlineX[1], width=staff.barlineX[2]-left
         return (0..<3).map { index in
             CGPoint(x:sheetFrame.minX+CGFloat(left+width*Double(index+1)/4)*scale,
-                    y:sheetFrame.minY+CGFloat(staff.staffLineY[3]-Double(index)*6)*scale)
+                    y:sheetFrame.minY+(CGFloat(staff.staffLineY[3])-CGFloat(index)*staffSpace/2)*scale)
         }
     }
     var body: some View {
@@ -37,15 +41,17 @@ struct PencilWritingExample: View {
                         if t >= 0.65 { drawing.fill(head,with:.color(.black)) }
                         else { drawing.stroke(head.trimmedPath(from:0,to:CGFloat(t/0.65)),with:.color(.black),lineWidth:max(1,1.5*scale)) }
                         if t > 0.65 {
-                            var stem=Path(); stem.move(to:CGPoint(x:point.x+5*scale,y:point.y))
-                            stem.addLine(to:CGPoint(x:point.x+5*scale,y:point.y-29*scale*CGFloat((t-0.65)/0.35)))
+                            let down=index == 2
+                            let stemX=point.x+(down ? -0.59 : 0.59)*staffSpace*scale
+                            var stem=Path(); stem.move(to:CGPoint(x:stemX,y:point.y))
+                            stem.addLine(to:CGPoint(x:stemX,y:point.y+(down ? 1 : -1)*3.5*staffSpace*scale*CGFloat((t-0.65)/0.35)))
                             drawing.stroke(stem,with:.color(.black),lineWidth:max(0.8,1.25*scale))
                         }
                     }
                 }
                 if !reduceMotion, !notePoints.isEmpty, progress < 3 {
                     let index=min(2,Int(progress)), t=progress-Double(index), point=notePoints[index]
-                    let tip=penPoint(point,t:t)
+                    let tip=penPoint(point,t:t,down:index == 2)
                     PencilExampleArtwork().frame(width:12*scale,height:104*scale)
                         .rotationEffect(.degrees(32),anchor:.bottom)
                         .position(x:tip.x,y:tip.y-52*scale)
@@ -54,18 +60,19 @@ struct PencilWritingExample: View {
         }.accessibilityIdentifier("pencil-writing-example")
     }
     private func headPath(at point:CGPoint) -> Path {
-        Path(ellipseIn:CGRect(x:-6*scale,y:-4*scale,width:12*scale,height:8*scale))
+        Path(ellipseIn:CGRect(x:-0.65*staffSpace*scale,y:-0.45*staffSpace*scale,width:1.3*staffSpace*scale,height:0.9*staffSpace*scale))
             .applying(CGAffineTransform(rotationAngle:-0.3))
             .applying(CGAffineTransform(translationX:point.x,y:point.y))
     }
-    private func penPoint(_ point:CGPoint,t:Double) -> CGPoint {
+    private func penPoint(_ point:CGPoint,t:Double,down:Bool) -> CGPoint {
         if t < 0.65 {
             let angle=t/0.65*2*Double.pi
-            let x=6*cos(angle), y=4*sin(angle)
+            let x=0.65*Double(staffSpace)*cos(angle), y=0.45*Double(staffSpace)*sin(angle)
             return CGPoint(x:point.x+CGFloat(x*cos(-0.3)-y*sin(-0.3))*scale,
                            y:point.y+CGFloat(x*sin(-0.3)+y*cos(-0.3))*scale)
         }
-        return CGPoint(x:point.x+5*scale,y:point.y-29*scale*CGFloat((t-0.65)/0.35))
+        return CGPoint(x:point.x+(down ? -0.59 : 0.59)*staffSpace*scale,
+                       y:point.y+(down ? 1 : -1)*3.5*staffSpace*scale*CGFloat((t-0.65)/0.35))
     }
 }
 

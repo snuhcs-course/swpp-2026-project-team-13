@@ -15,6 +15,8 @@ enum DeploymentConfiguration {
         guard development else { return (productionAPI, false) }
         let base = configured.isEmpty ? productionAPI : configured
         let normalized = base.hasSuffix("/api/v1/") ? base : base.trimmingCharacters(in:CharacterSet(charactersIn:"/"))+"/api/v1/"
-        return (savedServer ?? normalized, savedDemo ?? false)
+        // Development installs may choose a LAN server, but never silently restore
+        // the old fake-account demo. Tests can still select their fixture explicitly.
+        return (savedServer ?? normalized, false)
     }
 }
