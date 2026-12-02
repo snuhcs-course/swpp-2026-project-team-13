@@ -20,10 +20,11 @@ struct ExamView: View {
             }
         } tools: { drawingTools } sheet: { answerSheet } footer: { footer }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    TutorialHelpButton(label: "시험 모드 안내", action: model.openWritingTutorial)
-                        .padding(.trailing, 14)
-                        .disabled(!model.prepared || frozen || model.writingTutorialOpen)
+                if #available(iOS 26.0, *) {
+                    // Match the minigames' bare question mark, without the bar's glass capsule.
+                    ToolbarItem(placement: .topBarTrailing) { helpButton }.sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .topBarTrailing) { helpButton }
                 }
             }
             .writingTutorial(isPresented: model.writingTutorialOpen, mode: practice ? .practice : .exam) {
@@ -35,6 +36,11 @@ struct ExamView: View {
                 }
             }
             .onDisappear { model.closeWritingTutorial(resumePlayback: false) }
+    }
+    private var helpButton: some View {
+        TutorialHelpButton(label: "시험 모드 안내", action: model.openWritingTutorial)
+            .padding(.trailing, 14)
+            .disabled(!model.prepared || frozen || model.writingTutorialOpen)
     }
     private var header: some View {
         WritingScreenHeader {
