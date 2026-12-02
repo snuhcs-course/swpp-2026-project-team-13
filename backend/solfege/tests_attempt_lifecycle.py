@@ -97,9 +97,15 @@ class AttemptLifecycleTests(TestCase):
         a.refresh_from_db(); self.assertIsNone(a.exam_result_viewed_at)
 
     def test_completed_level_test_does_not_block_the_next_stage(self):
-        a,_=self.completed_exam()
-        a.exam_rating_snapshot={'level_test':True}; a.save(update_fields=['exam_rating_snapshot'])
+        a,job=self.completed_exam()
+        # reserve() stores stage metadata, not a boolean marker.
+        a.exam_rating_snapshot={'level_test':{'version':'level-test-1','stage':1,'tier':'easy'}}
+        a.save(update_fields=['exam_rating_snapshot'])
         self.assertIsNone(active_exam(self.user))
+        for status in ('queued','processing','failed'):
+            with self.subTest(status=status):
+                job.status=status; job.save(update_fields=['status'])
+                self.assertEqual(active_exam(self.user).id,a.id)
 
     @override_settings(AI_ENFORCE_CONSENT=False)
     def test_a_new_grading_job_cannot_inherit_an_old_result_acknowledgement(self):

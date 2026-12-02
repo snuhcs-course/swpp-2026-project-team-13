@@ -1,7 +1,6 @@
 """Transactional offers and exactly-once, server-authoritative rating updates."""
 import uuid
 from django.db import transaction
-from django.db.models import Q
 from . import rating
 from .errors import ContractError
 from .models import Attempt, ExamRatingChange, ExamRatingState
@@ -24,7 +23,7 @@ def active_exam(user):
     return (Attempt.objects.filter(user=user, mode="exam", exam_rating_snapshot__isnull=False)
             .exclude(status="submitted", current_job__status="completed", exam_result_viewed_at__isnull=False)
             .exclude(status="submitted", current_job__status="completed",
-                     exam_rating_snapshot__has_key='level_test', exam_rating_snapshot__level_test=True)
+                     exam_rating_snapshot__has_key='level_test')
             .order_by("created_at", "id").first())
 
 

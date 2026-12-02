@@ -174,10 +174,13 @@ class PracticeFlowTests(TestCase):
             self.assertEqual(response.status_code, 202, response.data)
             self.assertEqual(response.data["grading_mode"], "automatic")
             self.assertEqual(self.review(path).status_code, 409)
-            # Finish this exam before the next one; legacy requests obey the same lock.
+            # Finish and view this exam before the next one; legacy requests
+            # obey the same unresolved-result lock as explicit Exam requests.
             job=GradingJob.objects.get(attempt_id=attempt['id'])
             job.status='processing'; job.save(update_fields=['status'])
             finish_job(job,{'status':'completed','score':80})
+            viewed=self.client.post(path+'result-viewed/',{'job_id':str(job.id)},format='json')
+            self.assertEqual(viewed.status_code,200,viewed.data)
         self.assertEqual(GradingJob.objects.count(), 2)
         self.assertEqual(SelfAssessmentRevision.objects.count(), 0)
 

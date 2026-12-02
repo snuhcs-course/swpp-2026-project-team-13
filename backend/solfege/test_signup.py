@@ -304,7 +304,9 @@ class SignupValidationTests(ErrorAssertions, TestCase):
         self.assertFalse(User.objects.get().check_password(password.strip()))
 
     def test_unsupported_media_type_and_method(self):
-        self.assert_error(self.client.post(SIGNUP, VALID), 415, "UNSUPPORTED_MEDIA_TYPE")
+        # Multipart itself is unsupported; its encoder cannot represent the
+        # nested JSON consents. Send flat fields so the request reaches the API.
+        self.assert_error(self.client.post(SIGNUP, without("consents")), 415, "UNSUPPORTED_MEDIA_TYPE")
         self.assert_error(self.client.generic("POST", SIGNUP, json.dumps(VALID), content_type="text/plain"), 415, "UNSUPPORTED_MEDIA_TYPE")
         self.assert_error(self.client.generic("POST", SIGNUP, json.dumps(VALID), content_type=""), 415, "UNSUPPORTED_MEDIA_TYPE")
         self.assert_error(self.client.get(SIGNUP), 405, "METHOD_NOT_ALLOWED")

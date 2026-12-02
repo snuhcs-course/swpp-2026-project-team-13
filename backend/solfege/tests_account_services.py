@@ -22,6 +22,14 @@ def load_tests(loader, suite, pattern):
         from . import tests_attempt_lifecycle, tests_service_consents, tests_single_call
         for module in (tests_attempt_lifecycle, tests_service_consents, tests_single_call):
             suite.addTests(loader.loadTestsFromModule(module))
+        # Run the three affected legacy regressions here too, before waiting
+        # for full catalog/auth discovery. Normal discovery still runs all tests.
+        for name in (
+            'solfege.test_signup.SignupValidationTests.test_unsupported_media_type_and_method',
+            'solfege.tests_level_test.LevelTestTests.test_high_scores_unlock_harder_stages_and_finish_places_once',
+            'solfege.tests_practice.PracticeFlowTests.test_exam_and_legacy_requests_still_enqueue_ai',
+        ):
+            suite.addTests(loader.loadTestsFromName(name))
     return suite
 
 
