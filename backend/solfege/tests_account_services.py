@@ -120,7 +120,8 @@ class ActivityTests(AccountFixture):
         self.assertEqual(data['monthly'],{'exam_count':1,'practice_count':0,'active_days':1})
         self.assertEqual(data['weekly'],{'exam_count':1,'practice_count':1,'active_days':2})
         self.assertEqual(data['week_start'],'2026-11-30'); self.assertEqual(data['week_end'],'2026-12-06')
-        self.assertEqual(len(data['records']),3)
+        self.assertEqual(len(data['records']),2)
+        self.assertNotIn(str(pending.pk),{r['id'] for r in data['records']},'Unresolved Exam stays outside history')
         self.assertNotIn(str(stranger.pk),{r['id'] for r in data['records']})
         self.assertEqual(next(r for r in data['records'] if r['id']==str(exam.pk))['question_id'],str(self.version.question_id))
 
