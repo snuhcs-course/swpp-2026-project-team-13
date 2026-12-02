@@ -20,10 +20,11 @@ struct ExamView: View {
             }
         } tools: { drawingTools } sheet: { answerSheet } footer: { footer }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    TutorialHelpButton(label: "시험 모드 안내", action: model.openWritingTutorial)
-                        .padding(.trailing, 14)
-                        .disabled(!model.prepared || frozen || model.writingTutorialOpen)
+                if #available(iOS 26.0, *) {
+                    // Match the minigames' bare question mark, without the bar's glass capsule.
+                    ToolbarItem(placement: .topBarTrailing) { helpButton }.sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .topBarTrailing) { helpButton }
                 }
             }
             .writingTutorial(isPresented: model.writingTutorialOpen, mode: practice ? .practice : .exam) {
@@ -35,6 +36,11 @@ struct ExamView: View {
                 }
             }
             .onDisappear { model.closeWritingTutorial(resumePlayback: false) }
+    }
+    private var helpButton: some View {
+        TutorialHelpButton(label: "시험 모드 안내", action: model.openWritingTutorial)
+            .padding(.trailing, 14)
+            .disabled(!model.prepared || frozen || model.writingTutorialOpen)
     }
     private var header: some View {
         WritingScreenHeader {
@@ -97,7 +103,7 @@ struct ExamView: View {
         } else if attempt?.status == "in_progress" {
             if player.cursor.index <= 11 && !frozen {
                 if practice {
-                    Button { player.isPlaying ? player.pause() : player.resume() } label: {
+                    Button { player.isPlaying ? model.pausePlayback() : player.resume() } label: {
                         Label(player.isPlaying ? "일시 정지" : "재생", systemImage: player.isPlaying ? "pause.fill" : "play.fill")
                     }.buttonStyle(SecondaryActionButton()).accessibilityIdentifier("play-pause").tutorialTarget(.playPause)
                 } else if !player.isPlaying && !model.writingTutorialOpen {
@@ -127,7 +133,7 @@ struct ExamView: View {
             !frozen && !model.isLocked && !model.busy && !model.writingTutorialOpen
     }
     private var nextSegmentButton: some View {
-        Button { if !drawing.suppressesControls { player.skipWritingWait() } } label: { Label("다음 구간", systemImage: "forward.end.fill") }
+        Button { if !drawing.suppressesControls { model.skipWritingWait() } } label: { Label("다음 구간", systemImage: "forward.end.fill") }
             .buttonStyle(SecondaryActionButton(minWidth: 110)).disabled(!nextSegmentEnabled)
             .accessibilityIdentifier("skip-writing-wait").tutorialTarget(.next)
     }

@@ -35,6 +35,8 @@ import SwiftUI
     private var playbackId = UUID()
     private var catalogVersions: [String:String] = [:]
     private var currentRoundIds: Set<String> = []
+    // stairs or daily, for minigame_end; set by the view that shows the game.
+    var telemetrySource = "stairs"
     private var closed = false
     private let stageMode: Bool
     // What Daily Training may draw from; loaded with the stairs' course before a Daily set starts.
@@ -395,7 +397,12 @@ import SwiftUI
     }
     private func enqueue() {
         guard let record = draft?.record else { return }
-        if !journal.records.contains(where: { $0.id == record.id }) { journal.records.append(record) }
+        if !journal.records.contains(where: { $0.id == record.id }) {
+            journal.records.append(record)
+            let outcome = ["correct": "clear", "revealed": "fail"][record.outcome] ?? "quit"
+            Telemetry.log(.minigameEnd, ["game": "rhythmPuzzle", "source": telemetrySource, "level": round?.level ?? "unknown",
+                                         "outcome": outcome, "duration_s": TelemetryLabel.seconds(from: record.startedAt, to: record.finishedAt)])
+        }
     }
     func next() {
         guard let draft, draft.finished else { return }

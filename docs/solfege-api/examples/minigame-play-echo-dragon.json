@@ -1,0 +1,46 @@
+{
+  "client_play_id": "7c2e1d2f-8b63-4d66-8e8f-3a1b7f2dac02",
+  "game": "echoDragon",
+  "source": "stairs",
+  "started_at": "2026-12-01T01:00:00Z",
+  "active_ms": 40000,
+  "stage": 3,
+  "version": "echo-interval-stages-1",
+  "distances": [
+    2,
+    -3,
+    4,
+    1,
+    -2,
+    3,
+    -4,
+    1,
+    2,
+    -1
+  ],
+  "errors": [
+    0,
+    1,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ],
+  "solved": [
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true,
+    true
+  ],
+  "outcome": "complete"
+}

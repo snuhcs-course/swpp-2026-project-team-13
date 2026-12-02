@@ -13,6 +13,8 @@ import SwiftUI
     private var contentProvider: TrainingContentProvider?
     private var usingInstalledContent = false
     private var catalogHash = ""
+    // stairs or daily, for minigame_end and the uploaded play; set by the view that shows the game.
+    var telemetrySource = "stairs"
     private var fixedStageBpm: Double?
     private let stageMode: Bool
     private let connection: RhythmConnection?
@@ -529,8 +531,17 @@ import SwiftUI
     private func endObservation(outcome: String) {
         accumulateInputTime(); updateActual()
         mutateRecord { if $0.outcome == "in_progress" { $0.outcome = outcome } }
+        if let id = currentRecordId, let record = records.first(where: { $0.id == id }) { report(record) }
         currentRecordId = nil
         persist(export:true)
+    }
+    /// One finished question: minigame_end, and the play for the server's regrading.
+    private func report(_ record: MemoryPlayRecord) {
+        guard let play = MemoryPlayUpload(record, source: telemetrySource) else { return }
+        Telemetry.log(.minigameEnd, ["game": "memoryRun", "source": telemetrySource, "level": record.level.rawValue,
+                                     "outcome": play.telemetryOutcome, "duration_s": TelemetryLabel.seconds(from: record.startedAt)])
+        // Bundled demo catalogs are not on the server; only server catalogs are uploaded.
+        if contentProvider != nil { MinigameUploads.shared.enqueue(play, id: play.clientPlayId, game: play.game, connection: connection) }
     }
     private func persist(export: Bool = false) {
         guard !stageMode else { return }

@@ -53,12 +53,13 @@ extension Question {
     static func load(using fetch: (Int) async throws -> QuestionPage) async throws -> Self {
         var page = try await fetch(1), number = 1, questions = [QuestionSummary]()
         questions = page.results
+        var seen = Set(questions.map(\.id))
         while page.next != nil {
             number += 1
             page = try await fetch(number)
-            let fresh = page.results.filter { q in !questions.contains(where: { $0.id == q.id }) }
+            let fresh = page.results.filter { !seen.contains($0.id) }
             guard !fresh.isEmpty else { throw SolfegeError.transport("문제 목록의 페이지를 확인해 주세요.") }
-            questions.append(contentsOf:fresh)
+            questions.append(contentsOf:fresh); seen.formUnion(fresh.map(\.id))
         }
         return Self(questions:questions,lastPage:number)
     }

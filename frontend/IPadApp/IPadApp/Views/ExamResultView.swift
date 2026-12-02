@@ -82,7 +82,8 @@ struct ExamResultView: View {
     }
     private var header: some View {
         ZStack {
-            Text("시험 결과").font(.system(size:22,weight:.bold)).foregroundStyle(SolfegeTheme.ink)
+            Text("시험 결과").font(.system(size:22,weight:.bold)).foregroundStyle(SolfegeTheme.ink).lineLimit(1)
+                .padding(.horizontal,BackNavigationMetrics.titleInset)
             HStack {
                 BackNavigationButton(title:model.resultFromHistory ? "연습 기록" : "홈",identifier:"result-leave") { stop(release:true); model.navigate(model.resultLibraryScreen) }
                 Spacer()
@@ -115,7 +116,7 @@ struct ExamResultView: View {
     @ViewBuilder private var referenceScore: some View {
         if let (image,geometry) = reference {
             if let geometry, geometry.isValid {
-                ExamScoreImage(image:image,geometry:geometry,marks:marks,selectedMeasure:audio.measure,selectedAnnotation:$selectedAnnotation,onMeasureTap:{ play(measure:$0) },onAnnotationTap:{ stop() })
+                ExamScoreImage(image:image,geometry:geometry,marks:marks,selectedMeasure:audio.measure,selectedAnnotation:$selectedAnnotation,onMeasureTap:{ play(measure:$0) },onAnnotationTap:{ stop(); model.noteResultAnnotationOpened() })
             } else { Image(uiImage:image).resizable().scaledToFit() }
         } else if model.session?.attempt.question.correctScore == nil, let score = model.mainScore {
             ScoreView(score:score)
@@ -124,7 +125,7 @@ struct ExamResultView: View {
     @ViewBuilder private var submittedScore: some View {
         if let image = model.submittedImage, let sheet = model.session?.attempt.question.sheetLayout {
             // Preserve the student's original handwriting; only crop the whitespace.
-            ExamScoreImage(image:image,geometry:PracticeReviewGeometry(sheet:sheet),marks:[],selectedMeasure:selectedMeasure,selectedAnnotation:$selectedAnnotation,onMeasureTap:nil,onAnnotationTap:{ stop() })
+            ExamScoreImage(image:image,geometry:PracticeReviewGeometry(sheet:sheet),marks:[],selectedMeasure:selectedMeasure,selectedAnnotation:$selectedAnnotation,onMeasureTap:nil,onAnnotationTap:{ stop(); model.noteResultAnnotationOpened() })
         } else { loadingScore(nil) }
     }
     private func loadingScore(_ message: String?) -> some View {
@@ -157,7 +158,7 @@ struct ExamResultView: View {
                     VStack(alignment:.leading,spacing:10) {
                         Text("AI 피드백").font(.caption.weight(.semibold)).foregroundStyle(SolfegeTheme.violet)
                         if !coachingText.isEmpty {
-                            Button { showingFeedback = true } label: {
+                            Button { showingFeedback = true; model.noteResultFeedbackOpened() } label: {
                                 Text(coachingText).font(.system(size:16)).lineSpacing(5).lineLimit(3)
                                     .multilineTextAlignment(.leading).frame(maxWidth:.infinity,alignment:.leading)
                             }.buttonStyle(.plain).accessibilityLabel(coachingText)
@@ -165,6 +166,10 @@ struct ExamResultView: View {
                         }
                         FeedbackRatingButton(model:model,grading:grading)
                     }
+                case "queued" where grading.stage == "paused":
+                    // The server's AI grading kill switch is off; the answer is saved and waits in the queue.
+                    Text("AI 채점을 잠시 멈췄어요").font(.headline)
+                    Text("답안은 안전하게 저장되어 있어요. 채점이 다시 열리면 이어서 채점해요.").font(.subheadline).foregroundStyle(SolfegeTheme.muted)
                 case "queued", "processing":
                     Text(grading.stage == "feedback" ? "피드백을 정리하고 있어요" : "답안을 살펴보고 있어요").font(.headline)
                     Text("채점이 끝나면 새 레이팅에 맞춰 문제를 추천해요.").font(.subheadline).foregroundStyle(SolfegeTheme.muted)
@@ -207,6 +212,7 @@ struct ExamResultView: View {
         }
     }
     private func play(measure: Int? = nil) {
+        model.noteResultReplay()
         guard let score = model.mainScore, let attempt = model.session?.attempt, scenePhase == .active else { return }
         let range = measure.map { PracticeReviewRange(from:$0,through:$0) } ?? .full
         let voice = model.selectedVoice

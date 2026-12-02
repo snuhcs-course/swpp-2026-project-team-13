@@ -89,7 +89,8 @@ struct HomeView: View {
     private var navigation: some View {
         ZStack {
             Text(classical ? "클래식 · \(model.selectedComposer ?? "전체")" : model.selectedPracticeLevel.map { "Practice · \($0.title)" } ?? "Practice")
-                .font(.system(size: 22, weight: .bold)).accessibilityAddTraits(.isHeader)
+                .font(.system(size: 22, weight: .bold)).lineLimit(1).accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, BackNavigationMetrics.titleInset)
             HStack {
                 BackNavigationButton(title: classical ? "작곡가 선택" : "난이도 선택", identifier: "practice-bank-back") {
                     if classical { model.selectedComposer=nil } else { model.navigate(.practiceLevels) }
@@ -169,7 +170,9 @@ struct HomeView: View {
             .overlay(alignment: .bottom) { Rectangle().fill(SolfegeTheme.keyEdge.opacity(0.65)).frame(height: 1) }
     }
     @ViewBuilder private var emptyState: some View {
-        if levelQuestions.isEmpty {
+        if levelQuestions.isEmpty && !classical && model.questionsLoading {
+            ProgressView("문제 목록을 불러오는 중").accessibilityIdentifier("practice-library-loading")
+        } else if levelQuestions.isEmpty {
             ContentUnavailableView("등록된 문제가 없어요", systemImage: "music.note")
         } else if !filter.wrappedValue.showCompleted && levelQuestions.allSatisfy({ model.completedPracticeQuestionIDs.contains($0.id) }) {
             ContentUnavailableView(classical ? "이 작곡가의 문제를 모두 풀었어요" : "이 레벨의 문제를 모두 풀었어요", systemImage: "checkmark.circle")

@@ -81,7 +81,7 @@ final class StubProtocol:URLProtocol {
         _=try await api.result(attempt);_=try await api.retryGrading(attempt,key:key)
         let mxl=try await api.asset(question.scoreAssets.main.url,authenticated:true,limit:1_048_576)
         XCTAssertEqual(mxl.sha256,question.scoreAssets.main.sha256);XCTAssertEqual(calls.count,12)
-        XCTAssertTrue(calls.contains("GET questions/?page=1&page_size=50"));XCTAssertFalse(calls.contains { $0.hasPrefix("PATCH") })
+        XCTAssertTrue(calls.contains("GET questions/?page=1&page_size=200"));XCTAssertFalse(calls.contains { $0.hasPrefix("PATCH") })
     }
     func testClassicalFilterDoesNotChangePracticePagination() async throws {
         let config=URLSessionConfiguration.ephemeral;config.protocolClasses=[StubProtocol.self]
@@ -102,10 +102,10 @@ final class StubProtocol:URLProtocol {
         _=try await api.classicalQuestions(page:2)
         _=try await api.questions(page:2)
         XCTAssertEqual(paths,[
-            "questions/?page=1&page_size=50",
+            "questions/?page=1&page_size=200",
             "questions/?page=1&page_size=50&collection=classical",
             "questions/?page=2&page_size=50&collection=classical",
-            "questions/?page=2&page_size=50"
+            "questions/?page=2&page_size=200"
         ])
     }
     func testRecommendedQuestionUsesItsOwnRouteAndDecodesAsQuestionDetail() async throws {

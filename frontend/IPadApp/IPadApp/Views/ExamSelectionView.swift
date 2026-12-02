@@ -8,7 +8,7 @@ struct ExamSelectionView: View {
             VStack(spacing:0) {
                 HStack {
                     BackNavigationButton(title:"홈",identifier:"exam-selection-home") { model.navigate(.main) }
-                        .frame(width:88,alignment:.leading)
+                        .frame(minWidth:88,alignment:.leading)
                     Spacer(); Text("Exam").font(.system(size:22,weight:.bold)).foregroundStyle(SolfegeTheme.ink); Spacer()
                     Color.clear.frame(width:88,height:44).accessibilityHidden(true)
                 }.foregroundStyle(SolfegeTheme.violet).padding(.horizontal,28).frame(height:58)

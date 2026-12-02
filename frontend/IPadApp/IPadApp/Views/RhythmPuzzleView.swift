@@ -62,6 +62,7 @@ struct RhythmPuzzleView: View {
         .overlay { if game.contentLoading { ProgressView("문제를 준비하고 있어요").padding(24).background(.regularMaterial,in:RoundedRectangle(cornerRadius:18)) } }
         .task {
             game.requireManualStart(); stage?.activity(false)
+            game.telemetrySource = daily != nil ? "daily" : "stairs"
             await game.prepareContent()
             if daily != nil { await game.prepareDailyPool() }
             guard !Task.isCancelled else { return }
