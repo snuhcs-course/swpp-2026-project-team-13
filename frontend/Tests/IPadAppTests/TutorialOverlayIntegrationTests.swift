@@ -157,7 +157,7 @@ import SwiftUI
         XCTAssertEqual(nextBefore.minX, nextAfter.minX, accuracy: 0.5)
         XCTAssertEqual(nextBefore.width, nextAfter.width, accuracy: 0.5)
         model.player.restore(PlaybackCursor(index: 1, phase: "segment")); model.player.resume()
-        XCTAssertFalse(screen.nextSegmentEnabled, "Listening is not writing time")
+        XCTAssertTrue(screen.nextSegmentEnabled, "The next segment can interrupt playback")
         model.player.pause()
         model.player.restore(PlaybackCursor(index: 1, phase: "gap", remainingWaitMs: 20000)); model.player.resume()
         XCTAssertTrue(screen.nextSegmentEnabled)

@@ -1,5 +1,24 @@
 import SwiftUI
 
+/// Shared answer-reveal affordance for the two score-building games.
+struct ScoreRevealIcon: View {
+    var body: some View {
+        Canvas { context,_ in
+            let ink = GraphicsContext.Shading.color(.primary)
+            context.stroke(Path(roundedRect:CGRect(x:5,y:2,width:23,height:28),cornerRadius:3),with:ink,lineWidth:1.5)
+            for i in 0..<5 {
+                var staff=Path(); staff.move(to:CGPoint(x:8,y:13+Double(i)*2.4)); staff.addLine(to:CGPoint(x:25,y:13+Double(i)*2.4))
+                context.stroke(staff,with:ink,lineWidth:0.65)
+            }
+            for (x,y) in [(12.0,21.0),(21.0,17.0)] {
+                context.fill(Path(ellipseIn:CGRect(x:x-2.7,y:y-1.8,width:5.4,height:3.6)),with:ink)
+                var stem=Path(); stem.move(to:CGPoint(x:x+2.1,y:y)); stem.addLine(to:CGPoint(x:x+2.1,y:y-10))
+                context.stroke(stem,with:ink,lineWidth:1.2)
+            }
+        }.accessibilityHidden(true)
+    }
+}
+
 /// The beat unit of a tempo mark, engraved like a score: the bundled MuseScore Leland
 /// notehead (memory-glyphs-v1, 8 units per staff space), an up-stem of 3.5 spaces on the
 /// notehead's right side and an augmentation dot beside the notehead. No per-question image.

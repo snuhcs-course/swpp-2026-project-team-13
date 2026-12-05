@@ -65,7 +65,7 @@ struct RhythmCatalog: Decodable {
     var version: String; var difficultyVersion: String; var tiles: [RhythmTile]; var rounds: [RhythmRound]
     var tileMap: [String:RhythmTile] { Dictionary(uniqueKeysWithValues:tiles.map { ($0.id,$0) }) }
     func validate() throws {
-        guard ["rhythm-puzzle-v1", "rhythm-puzzle-v2", "rhythm-puzzle-v3", "rhythm-puzzle-v4", "rhythm-puzzle-installed-v1"].contains(version), !rounds.isEmpty, Set(tiles.map(\.id)).count == tiles.count else { throw SolfegeError.invalidScore("리듬 문제 버전을 확인해 주세요.") }
+        guard ["rhythm-puzzle-v1", "rhythm-puzzle-v2", "rhythm-puzzle-v3", "rhythm-puzzle-v4", "rhythm-puzzle-installed-v1", "rhythm-puzzle-installed-v2"].contains(version), !rounds.isEmpty, Set(tiles.map(\.id)).count == tiles.count else { throw SolfegeError.invalidScore("리듬 문제 버전을 확인해 주세요.") }
         let map = tileMap
         for t in tiles {
             guard !t.symbols.isEmpty, t.duration > .zero, t.symbols.reduce(.zero, { $0+$1.duration }) == t.duration,

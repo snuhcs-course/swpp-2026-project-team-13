@@ -7,6 +7,24 @@ import AVFoundation
 
 @MainActor final class ExamControlsIntegrationTests: XCTestCase {
     private let demoScope = "exam-test-"+UUID().uuidString
+    func testNextFromFinalAudioEntersWritingTimeWithoutSubmitting() async throws {
+        let api=try DemoExamAPI(outcome:"completed",storageScope:demoScope)
+        let list=try await api.questions(page:1)
+        let q=try await api.question(try XCTUnwrap(list.results.first?.id))
+        let mainData=try await api.asset(q.scoreAssets.main.url,authenticated:true,limit:1_048_576)
+        let scaleData=try await api.asset(q.scoreAssets.scale.url,authenticated:true,limit:1_048_576)
+        let main=try MusicXMLParser.parseMXL(mainData,asset:q.scoreAssets.main)
+        let scale=try MusicXMLParser.parseMXL(scaleData,asset:q.scoreAssets.scale)
+        let player=PianoPlayback();defer { player.pause() }
+        try player.prepare(main:main,scale:scale,plan:.exam(meter:q.timeSignature,scaleMeasures:scale.measures))
+        player.restore(PlaybackCursor(index:11,phase:"segment"));player.resume()
+        XCTAssertTrue(player.canAdvancePlayback)
+        player.advancePlayback()
+        XCTAssertEqual(player.cursor.index,11)
+        XCTAssertEqual(player.cursor.phase,"gap")
+        XCTAssertGreaterThan(player.cursor.remainingWaitMs ?? 0,119_000)
+        XCTAssertFalse(player.canAdvancePlayback)
+    }
     func testTransportDisposalStopsTheRenderingGraph() throws {
         let profile = try ClassicalPiano.load()
         let graph = PianoAudioGraph()

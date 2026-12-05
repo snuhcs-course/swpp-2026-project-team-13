@@ -18,7 +18,6 @@ struct ExamResultView: View {
     @StateObject private var audio = PracticeReviewPlayback()
     @State private var playbackTask: Task<Void,Never>?
     @State private var selectedAnnotation: String?
-    @State private var showingFeedback = false
     @State private var replayControlFrames: [CGRect] = []
 
     private var grading: Grading? { model.session?.grading }
@@ -43,10 +42,10 @@ struct ExamResultView: View {
                 if proxy.size.width >= 840 && !dynamicTypeSize.isAccessibilitySize {
                     HStack(alignment:.top,spacing:24) {
                         comparison.frame(maxWidth:.infinity,maxHeight:.infinity)
-                        resultCard.frame(width:min(320,proxy.size.width*0.28))
+                        resultCard(scrolling:true).frame(width:min(320,proxy.size.width*0.28))
                     }.frame(maxHeight:.infinity)
                 } else {
-                    ScrollView { VStack(spacing:20) { comparison.frame(height:460); resultCard } }
+                    ScrollView { VStack(spacing:20) { comparison.frame(height:460); resultCard(scrolling:false) } }
                 }
             }.padding(24)
         }
@@ -133,7 +132,7 @@ struct ExamResultView: View {
             else { ProgressView() }
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
     }
-    private var resultCard: some View {
+    private func resultCard(scrolling: Bool) -> some View {
         VStack(alignment:.leading,spacing:22) {
             if let grading {
                 switch grading.status {
@@ -157,16 +156,18 @@ struct ExamResultView: View {
                     VStack(alignment:.leading,spacing:10) {
                         Text("AI 피드백").font(.caption.weight(.semibold)).foregroundStyle(SolfegeTheme.violet)
                         if !coachingText.isEmpty {
-                            Button { showingFeedback = true } label: {
-                                Text(coachingText).font(.system(size:16)).lineSpacing(5).lineLimit(3)
-                                    .multilineTextAlignment(.leading).frame(maxWidth:.infinity,alignment:.leading)
-                            }.buttonStyle(.plain).accessibilityLabel(coachingText)
-                                .popover(isPresented:$showingFeedback) { Text(coachingText).font(.body).padding(20).frame(maxWidth:340).presentationCompactAdaptation(.popover) }
+                            if scrolling {
+                                ScrollView {
+                                    feedbackText
+                                }.scrollBounceBehavior(.basedOnSize)
+                                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                            } else { feedbackText }
                         }
                         FeedbackRatingButton(model:model,grading:grading)
                     }
                 case "queued", "processing":
                     Text(grading.stage == "feedback" ? "피드백을 정리하고 있어요" : "답안을 살펴보고 있어요").font(.headline)
+                    Text("채점에는 약 1분이 걸려요.").font(.subheadline).foregroundStyle(SolfegeTheme.muted)
                     Text("채점이 끝나면 새 레이팅에 맞춰 문제를 추천해요.").font(.subheadline).foregroundStyle(SolfegeTheme.muted)
                 case "failed":
                     Text("채점을 완료하지 못했어요").font(.headline)
@@ -180,8 +181,15 @@ struct ExamResultView: View {
             }
             if !model.resultFromHistory { nextAction.padding(.top,12) }
         }.padding(24).foregroundStyle(SolfegeTheme.ink)
+            .frame(maxHeight:scrolling ? .infinity : nil,alignment:.top)
             .frame(maxWidth:.infinity,alignment:.leading)
             .background(SolfegeTheme.soft,in:RoundedRectangle(cornerRadius:18))
+    }
+    private var feedbackText: some View {
+        Text(coachingText).font(.system(size:16)).lineSpacing(5)
+            .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
+            .multilineTextAlignment(.leading).frame(maxWidth:.infinity,alignment:.leading)
+            .accessibilityIdentifier("exam-coaching-full-text")
     }
     @ViewBuilder private var nextAction: some View {
         if grading?.canRetry == true {

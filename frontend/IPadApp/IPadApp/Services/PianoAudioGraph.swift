@@ -19,8 +19,33 @@ final class PianoAudioGraph {
             engine.mainMixerNode.outputVolume = initial * Float(6-step)/6
             Thread.sleep(forTimeInterval:0.002)
         }
+        waitForOutputCycle()
     }
     func restoreOutputGain() { engine.mainMixerNode.outputVolume = outputGain }
+    // MIDI all-sound-off is sent while the engine is paused. Drain one actual
+    // muted render cycle on restart before restoring gain, so queued releases
+    // and a stale sampler tail cannot become an audible first-buffer click.
+    func startOutput() throws {
+        guard !engine.isRunning else { return }
+        engine.mainMixerNode.outputVolume = 0
+        engine.prepare(); try engine.start()
+        if engine.isInManualRenderingMode { restoreOutputGain(); return }
+        waitForOutputCycle()
+        for step in 1...6 {
+            engine.mainMixerNode.outputVolume = outputGain * Float(step)/6
+            Thread.sleep(forTimeInterval:0.002)
+        }
+    }
+    private func waitForOutputCycle() {
+        guard engine.isRunning, !engine.isInManualRenderingMode else { return }
+        let initial = engine.outputNode.lastRenderTime?.sampleTime
+        let deadline = ProcessInfo.processInfo.systemUptime + 0.025
+        while ProcessInfo.processInfo.systemUptime < deadline {
+            if let time = engine.outputNode.lastRenderTime, time.isSampleTimeValid,
+               initial == nil || time.sampleTime != initial { return }
+            Thread.sleep(forTimeInterval:0.001)
+        }
+    }
     // This owner covers sampler-only players too, not just sequenced playback.
     // Quiesce callbacks before any of the attached node properties are released.
     deinit { engine.stop() }

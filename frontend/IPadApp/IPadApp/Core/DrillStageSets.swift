@@ -22,7 +22,7 @@ struct DrillStageCourse: Codable {
     let version: String
     let stages: [DrillStageSet]
     func validate() throws {
-        guard ["drill-stage-sets-1","drill-stage-sets-2","drill-stage-sets-3"].contains(version), Set(stages.map(\.number)).count == stages.count else { throw invalid }
+        guard ["drill-stage-sets-1","drill-stage-sets-2","drill-stage-sets-3","drill-stage-sets-4"].contains(version), Set(stages.map(\.number)).count == stages.count else { throw invalid }
         for set in stages {
             guard let stage = DrillStairs.stage(set.number), stage.game == set.game,
                   set.questions.count == (set.game == .memoryRun ? 4 : set.game == .rhythmPuzzle ? 5 : 6),

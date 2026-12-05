@@ -152,7 +152,7 @@ struct MelodyRunView: View {
                 setProgress
                 playHeader
             if game.page == .playing && !game.awaitingStart && game.phase != .input { ProgressView(value:min(1,max(0,game.progress))).tint(SolfegeTheme.violet) }
-                ScrollView(.vertical,showsIndicators:true) { playNotation }.scrollBounceBehavior(.basedOnSize).frame(maxHeight:.infinity)
+                playNotation.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
                 playFeedbackRow
                 playKeyboard(height:geometry.size.height)
                 playActions
@@ -215,9 +215,9 @@ struct MelodyRunView: View {
                 Button { relisten(false) } label: {
                     if game.replaying != nil { Image(systemName:"stop.fill").frame(width:32,height:32) }
                     else { RhythmReplayIcon().frame(width:32,height:32) }
-                }.buttonStyle(.bordered).disabled(!game.canEnter && game.page != .result).accessibilityLabel(game.replaying == nil ? "바로 다시 듣기" : "재생 정지")
+                }.buttonStyle(.bordered).disabled(!game.canReplay && game.page != .result).accessibilityLabel(game.replaying == nil ? "바로 다시 듣기" : "재생 정지")
                 Button { relisten(true) } label: { RhythmReplayIcon(withMetronome:true).frame(width:32,height:32) }
-                    .buttonStyle(.bordered).disabled((!game.canEnter && game.page != .result) || game.replaying != nil).accessibilityLabel("예비박부터 다시 듣기")
+                    .buttonStyle(.bordered).disabled((!game.canReplay && game.page != .result) || game.replaying != nil).accessibilityLabel("예비박부터 다시 듣기")
             }
             Button { game.undo() } label: { Image(systemName:"arrow.uturn.backward").frame(width:28,height:28) }.buttonStyle(.bordered).disabled(!game.canEnter).accessibilityLabel("한 음 취소")
             Button { game.clearBar() } label: { Image(systemName:"eraser").frame(width:28,height:28) }.buttonStyle(.bordered).disabled(!game.canEnter).accessibilityLabel("이 마디 지우기")
@@ -226,7 +226,7 @@ struct MelodyRunView: View {
                 Button {
                     if let stage, !stage.revealAcknowledged { confirmingReveal=true }
                     else { game.revealAnswer() }
-                } label: { Image(systemName:"eye").frame(width:32,height:32) }
+                } label: { ScoreRevealIcon().frame(width:32,height:32) }
                     .buttonStyle(.bordered).tint(.orange).disabled(!game.canEnter).accessibilityLabel("정답 보고 넘기기")
             }
             Spacer()

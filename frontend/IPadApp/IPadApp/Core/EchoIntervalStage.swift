@@ -3,7 +3,7 @@ import Foundation
 // Echo's curriculum is procedural UI/game logic, not a downloadable score bank.
 // Version it independently: published Memory/Rhythm sets remain untouched.
 struct EchoIntervalStage: Equatable {
-    static let version = "echo-interval-stages-1"
+    static let version = "echo-interval-stages-2"
     static let questionCount = 10
     static let lives = 3
     let number: Int
@@ -40,6 +40,18 @@ struct EchoIntervalStage: Equatable {
     }
     var keyboardRange: ClosedRange<Int> { number == 10 ? 48...84 : 60...84 }
     var questions: [EchoIntervalQuestion] {
+        if number == 1 {
+            // A guided first set, with a genuinely different reply root on
+            // every turn. Both sounds and both directions stay represented.
+            let distances=[2,2,2,1,1,-2,-1,-2,-1,-1]
+            let replies=[60,65,67,64,71,67,65,69,72,74]
+            let calls=[65,67,60,71,64,62,72,67,65,69]
+            return distances.indices.map { i in
+                EchoIntervalQuestion(id:"\(Self.version)-1-\(i+1)",
+                    call:[calls[i],calls[i]+distances[i]],replyStart:replies[i],
+                    distance:distances[i],keyboardRange:keyboardRange)
+            }
+        }
         var random = EchoIntervalRandom(state:UInt64(number)*7919)
         let pool = intervals
         var sizes: [Int]

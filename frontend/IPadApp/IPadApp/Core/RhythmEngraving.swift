@@ -1,10 +1,21 @@
 import Foundation
 
 struct RhythmVectorCommand: Decodable { let op: String; let values: [Double] }
-struct RhythmVectorPath: Decodable { let commands: [RhythmVectorCommand]; let fill: Bool; let stroke: Double }
+struct RhythmVectorPath: Decodable { let commands: [RhythmVectorCommand]; let fill: Bool; let stroke: Double; var kind: String? = nil }
 struct RhythmDrawing: Decodable {
     let width: Double; let height: Double; let baseline: Double
     let symbolXs: [Double]; let paths: [RhythmVectorPath]
+    var hasSymbolGeometry: Bool { paths.contains { $0.kind != nil } }
+    func fitting(_ slot: Double) -> (scale: Double, compression: Double, inset: Double) {
+        guard hasSymbolGeometry else {
+            let s=min(1,max(0.05,(slot-8)/width))
+            return (s,1,max(4,(slot-width*s)/2))
+        }
+        let span=max(0,(symbolXs.last ?? 0)-(symbolXs.first ?? 0))
+        let fixed=max(1,width-span)
+        let c=span>0 ? min(1,max(0.05,(slot-8-fixed)/span)) : 1
+        return (1,c,max(0,(slot-(fixed+span*c))/2))
+    }
 }
 struct RhythmEngraving: Decodable {
     let renderer: String; let catalogSha256: String; let tiles: [String:RhythmDrawing]
@@ -16,6 +27,7 @@ struct RhythmBarLayout {
         let placement: RhythmPlacement?; let start: RhythmTime; let duration: RhythmTime
         let x: Double; let width: Double; let symbolXs: [Double]
         var drawingScale = 1.0
+        var drawingCompression = 1.0
         var drawingInset = 0.0
     }
     let segments: [Segment]
@@ -43,11 +55,11 @@ struct RhythmBarLayout {
             guard let tile = tiles[p.tileId] else { continue }
             let drawing = drawings[p.tileId]
             let w = pulseWidth*(tile.duration/round.pulse).value
-            let glyphScale = min(1,max(0.05,(w-8)/(drawing?.width ?? 44)))
-            let inset = max(4,(w-(drawing?.width ?? 44)*glyphScale)/2)
-            let heads = (drawing?.symbolXs ?? []).map { inset+$0*glyphScale }
+            let fit = drawing?.fitting(w) ?? (scale:1.0,compression:1.0,inset:4.0)
+            let first=drawing?.symbolXs.first ?? 0
+            let heads = (drawing?.symbolXs ?? []).map { fit.inset+(first+($0-first)*fit.compression)*fit.scale }
             parts.append(Segment(placement:p,start:p.start,duration:tile.duration,x:position(p.start),width:w,
-                                 symbolXs:heads,drawingScale:glyphScale,drawingInset:inset))
+                                 symbolXs:heads,drawingScale:fit.scale,drawingCompression:fit.compression,drawingInset:fit.inset))
             cursor = p.start+tile.duration
         }
         gap(until:end)

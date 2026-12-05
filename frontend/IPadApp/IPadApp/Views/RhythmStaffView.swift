@@ -29,9 +29,8 @@ struct RhythmStaffBar: View {
             Canvas { context,size in
                 RhythmInk.staff(in:context,from:0,to:size.width,baseline:baseline,scale:scale)
                 if bar == 0 {
-                    let font = Font.system(size:22*scale,weight:.bold,design:.serif)
-                    context.draw(Text(String(round.meter.numerator)).font(font).foregroundColor(SolfegeTheme.ink),at:CGPoint(x:30*scale,y:baseline-8*scale))
-                    context.draw(Text(String(round.meter.denominator)).font(font).foregroundColor(SolfegeTheme.ink),at:CGPoint(x:30*scale,y:baseline+8*scale))
+                    var stamp=context;stamp.translateBy(x:30*scale,y:baseline);stamp.scaleBy(x:scale,y:scale)
+                    MemoryGlyphInk.drawMeter(round.meter,at:.zero,in:stamp,color:SolfegeTheme.ink)
                 }
                 for x in [CGFloat(0.5),size.width-0.5] {
                     var line = Path(); line.move(to:CGPoint(x:x,y:baseline-16*scale)); line.addLine(to:CGPoint(x:x,y:baseline+16*scale))
@@ -40,7 +39,7 @@ struct RhythmStaffBar: View {
                 for part in layout.segments {
                     if let p = part.placement, let drawing = drawings[p.tileId] {
                         let glyphScale = scale*CGFloat(part.drawingScale)
-                        RhythmInk.draw(drawing,in:context,at:CGPoint(x:point(part.x+part.drawingInset),y:baseline-58*glyphScale),scale:glyphScale)
+                        RhythmInk.draw(drawing,in:context,at:CGPoint(x:point(part.x+part.drawingInset),y:baseline-58*glyphScale),scale:glyphScale,compression:part.drawingCompression)
                     }
                 }
                 for time in board.ties {

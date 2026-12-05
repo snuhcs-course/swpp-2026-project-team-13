@@ -4,6 +4,20 @@ import AVFoundation
 @testable import IPadApp
 
 @MainActor final class MelodyRunIntegrationTests: XCTestCase {
+    func testMemoryAllowsMutedEntryDuringReferenceAndPreservesSelectedBar() async throws {
+        let game=makeGame(mode:.memory)
+        defer { game.stop() }
+        await game.start()
+        try await waitUntil({ game.phase == .listen && game.canEnter })
+        XCTAssertFalse(game.canReplay,"Restarting the reference is available after the first listen")
+        let round=try XCTUnwrap(game.round)
+        let target=try XCTUnwrap(game.answers?.next(in:game.measure))
+        game.keyDown(round.targets[target].midi);game.keyUp(round.targets[target].midi)
+        XCTAssertNotNil(game.answers?.pitches[target])
+        game.selectBar(2)
+        try await waitUntil({ game.canReplay })
+        XCTAssertEqual(game.measure,2,"The reference clock must not move the answer cursor back")
+    }
     func testWrongSubmissionsStayOnTheBoardUntilThirdAttemptRevealsAnswer() async throws {
         let game=makeGame(mode:.memory)
         defer { game.stop() }

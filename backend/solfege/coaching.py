@@ -2,7 +2,7 @@
 import copy
 from collections import Counter
 
-PROMPT_VERSION = "exam-coach-unified-b3-1"
+PROMPT_VERSION = "exam-coach-teacher-1"
 ERROR_TYPES = {"pitch_error", "rhythm_error", "missing_note", "extra_note", "notation_error"}
 
 
@@ -21,16 +21,20 @@ COACH_SCHEMA = object_schema({
 
 
 def summarize_history(records):
-    """Only counts of AI observations; no prior prose, diagnoses or imported experiments."""
+    """Bounded musical observations from this learner's completed Exams."""
     summary = []
     for record in records[:8]:
         annotations = record.get("annotations") or []
         uncertain = {a.get("measure") for a in annotations if a.get("type") == "recognition_uncertain"}
-        counts = Counter(a["type"] for a in annotations if a.get("type") in ERROR_TYPES
-                         and a.get("measure") is not None and None not in uncertain and a["measure"] not in uncertain)
+        usable = [a for a in annotations if a.get("type") in ERROR_TYPES
+                  and a.get("measure") is not None and None not in uncertain and a["measure"] not in uncertain]
+        counts = Counter(a["type"] for a in usable)
         summary.append({"job_id": str(record["id"]), "score": record["score"],
                         "difficulty": record.get("difficulty"), "difficulty_version": record.get("difficulty_version"),
-                        "error_counts": dict(counts)})
+                        "error_counts": dict(counts),
+                        "observations": [{"type":a["type"], "measure":a["measure"],
+                                          "message":str(a.get("message") or "")[:240]} for a in usable[:12]],
+                        "context": copy.deepcopy(record.get("context") or {})})
     return {"available": bool(summary), "source": "completed_exam_ai_observations", "records": summary,
             "exam_count": len(summary), "note": "AI의 오류 관찰이며 원인이나 능력에 대한 진단이 아님"}
 
@@ -47,18 +51,22 @@ def freeze_for_job(attempt, answer):
         attempt__current_job_id=F("id"), attempt__submitted_at__lt=cutoff, score__isnull=False).exclude(attempt=attempt).select_related("attempt").order_by("-attempt__submitted_at", "-created_at")[:8]
     records = [{"id": str(j.id), "score": j.score, "annotations": j.annotations,
                 "difficulty": (j.attempt.exam_rating_snapshot or {}).get("difficulty_score"),
-                "difficulty_version": (j.attempt.exam_rating_snapshot or {}).get("difficulty_version")} for j in jobs]
+                "difficulty_version": (j.attempt.exam_rating_snapshot or {}).get("difficulty_version"),
+                "context": {k:copy.deepcopy(j.attempt.question_snapshot[k])
+                            for k in ("key_signature", "time_signature", "tempo")
+                            if k in j.attempt.question_snapshot}} for j in jobs]
     return {"pipeline":'single-call-v1', "prompt_version": PROMPT_VERSION,
-            "prompt_text": (settings.BASE_DIR / "solfege" / "coaching-prompt-unified-b3-v1.txt").read_text(encoding="utf-8"),
+            "prompt_text": (settings.BASE_DIR / "solfege" / "coaching-prompt-teacher-v1.txt").read_text(encoding="utf-8"),
             "history": copy.deepcopy(previous.coaching['history']) if previous and 'history' in previous.coaching else summarize_history(records)}
 
 
 def validate_coach(value, result, history):
     if not isinstance(value, dict) or set(value) != set(COACH_SCHEMA["required"]):
         raise ValueError("invalid coaching shape")
-    if any(not isinstance(value[k], str) or len(value[k]) > limit or "\n" in value[k]
-           for k, limit in (("headline", 50), ("detail", 90))):
-        raise ValueError("coaching must be short")
+    # Length is editorial guidance in the prompt, not a reason to discard a
+    # useful answer. The client wraps/scrolls the complete returned text.
+    if any(not isinstance(value[k], str) for k in ("headline", "detail")):
+        raise ValueError("invalid coaching text")
     if value["kind"] not in COACH_SCHEMA["properties"]["kind"]["enum"] or value["scope"] not in ("current", "history") or type(value["history_used"]) is not bool:
         raise ValueError("invalid coaching mode")
     for key in ("history_evidence_ids", "evidence_warning"):
@@ -70,15 +78,6 @@ def validate_coach(value, result, history):
         raise ValueError("unsupported history")
     if (value["scope"] == "history") != value["history_used"] or (ids and not value["history_used"]):
         raise ValueError("inconsistent history")
-    if value["kind"] == "pattern" and len(ids) < 2:
-        raise ValueError("a pattern needs distinct previous exams")
-    if value["kind"] == "pattern":
-        shared = {a["type"] for a in result["annotations"] if a["type"] in ERROR_TYPES}
-        for record in history["records"]:
-            if record["job_id"] in ids:
-                shared &= {k for k, count in record["error_counts"].items() if count > 0}
-        if not shared:
-            raise ValueError("no repeated observed error type")
     evidence = value["evidence"]
     if not isinstance(evidence, list) or len(evidence) > 8 or any(not isinstance(e, dict) or set(e) != {"measure", "reason"}
         or type(e["measure"]) is not int or not 1 <= e["measure"] <= 8 or not isinstance(e["reason"], str) or len(e["reason"]) > 300 for e in evidence):
@@ -91,7 +90,7 @@ def validate_coach(value, result, history):
     if value["kind"] == "withheld":
         if value["headline"] or value["detail"]:
             raise ValueError("withheld text")
-    elif not value["headline"].strip() or (value["kind"] != "no_issue" and not evidence):
+    elif not value["headline"].strip():
         raise ValueError("missing current evidence")
     return value
 
@@ -109,11 +108,18 @@ def fallback(result):
 
 
 def prompt_history(metadata):
-    """Only observed error types reach the model, never prior scores/ratings."""
+    """Musical details for coaching, without prior scores/ratings or identity."""
     history = metadata.get('history') or {}
-    return {'available':bool(history.get('available')), 'source':'completed_exam_ai_observations',
-            'records':[{'job_id':r['job_id'], 'error_counts':r['error_counts']}
-                       for r in history.get('records',[])[:8]]}
+    records = []
+    for record in history.get('records', [])[:8]:
+        item = {'job_id':record['job_id'], 'error_counts':record['error_counts']}
+        if record.get('observations'):
+            item['observations'] = copy.deepcopy(record['observations'][:12])
+        if record.get('context'):
+            item['context'] = {k:copy.deepcopy(record['context'][k])
+                               for k in ('key_signature','time_signature','tempo') if k in record['context']}
+        records.append(item)
+    return {'available':bool(history.get('available')), 'source':'completed_exam_ai_observations', 'records':records}
 
 
 def attach_single_call_coach(job, result, candidate):

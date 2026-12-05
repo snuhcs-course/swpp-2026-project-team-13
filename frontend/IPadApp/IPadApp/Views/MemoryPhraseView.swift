@@ -2,6 +2,19 @@ import SwiftUI
 
 private struct MemoryGlyphBank: Decodable { let renderer: String; let glyphs: [String:RhythmVectorPath] }
 enum MemoryGlyphInk {
+    private static let meters: [String:RhythmVectorPath] = {
+        let bank: MemoryGlyphBank? = try? Bundled.decode("notation-meters-v1")
+        return bank?.glyphs ?? [:]
+    }()
+    static func drawMeter(_ meter: TimeSignature, at point: CGPoint, in context: GraphicsContext, color: Color = .black) {
+        if let glyph=meters["meter-\(meter.numerator)-\(meter.denominator)"] {
+            let p=RhythmInk.path(glyph.commands).applying(CGAffineTransform(translationX:point.x,y:point.y))
+            context.fill(p,with:.color(color));return
+        }
+        // Readable fallback for a future, unbundled meter.
+        context.draw(Text(String(meter.numerator)).font(.system(size:18,weight:.bold,design:.serif)).foregroundColor(color),at:CGPoint(x:point.x,y:point.y-8))
+        context.draw(Text(String(meter.denominator)).font(.system(size:18,weight:.bold,design:.serif)).foregroundColor(color),at:CGPoint(x:point.x,y:point.y+8))
+    }
     static let glyphs: [String:RhythmVectorPath] = {
         let bank: MemoryGlyphBank? = try? Bundled.decode("memory-glyphs-v1")
         return bank?.glyphs ?? [:]
@@ -14,6 +27,7 @@ enum MemoryGlyphInk {
 }
 
 struct MemoryPhraseView: View {
+    @State private var availableWidth: CGFloat = 800
     let round: MelodyRound
     let answers: [Int?]
     var reveal = false
@@ -25,13 +39,23 @@ struct MemoryPhraseView: View {
         // Both comparison panels include both pitch ranges, so their heights match too.
         let comparison = round.phraseDisplay(answers:answers).0
         VStack(spacing:0) {
-            ForEach(0..<((round.score.measures+1)/2),id:\.self) { row in
-                let bars = Array((row*2+1)...min(round.score.measures,row*2+2))
+            ForEach(Array(barGroups.enumerated()),id:\.offset) { _,bars in
                 let layout = MemoryPhraseLayout(source:round.score,displayed:comparison,bars:bars,fifths:round.source.fifths,clef:round.source.clef)
                 MemoryPhraseSystem(score:shown.0,layout:layout,clef:round.source.clef,fifths:round.source.fifths,
                     pending:shown.1,wrong:markErrors ? shown.2 : [],selectedBar:selectedBar,selectBar:selectBar)
             }
-        }.accessibilityLabel("\(round.score.measures)마디 악보, \(shown.1.count)개 음표 미입력")
+        }.frame(maxWidth:.infinity)
+            .background(GeometryReader { geo in
+                Color.clear.onAppear { availableWidth=geo.size.width }.onChange(of:geo.size.width) { _,w in availableWidth=w }
+            })
+            .accessibilityLabel("\(round.score.measures)마디 악보, \(shown.1.count)개 음표 미입력")
+    }
+    private var barGroups: [[Int]] {
+        stride(from:1,through:round.score.measures,by:2).flatMap { first -> [[Int]] in
+            let bars=Array(first...min(first+1,round.score.measures))
+            let layout=MemoryPhraseLayout(source:round.score,displayed:round.score,bars:bars,fifths:round.source.fifths,clef:round.source.clef)
+            return bars.count>1 && CGFloat(layout.width)*0.8>availableWidth ? bars.map { [$0] } : [bars]
+        }
     }
 }
 
@@ -39,9 +63,9 @@ private struct MemoryPhraseSystem: View {
     let score: MusicScore; let layout: MemoryPhraseLayout; let clef: String; let fifths: Int
     let pending: Set<Int>; let wrong: Set<Int>; let selectedBar: Int?; let selectBar: ((Int)->Void)?
     @State private var available = CGFloat(800)
-    private var scale: CGFloat { min(1.35,max(0.7,available/CGFloat(layout.width))) }
+    private var scale: CGFloat { min(1.35,max(0.1,available/CGFloat(layout.width))) }
     var body: some View {
-        ScrollView(.horizontal,showsIndicators:false) {
+        Group {
             Canvas { context,_ in
                 context.scaleBy(x:scale,y:scale)
                 render(in:context)
@@ -65,7 +89,7 @@ private struct MemoryPhraseSystem: View {
                         }.accessibilityHidden(false)
                     }
                 }
-                .frame(minWidth:available,alignment:.center)
+                .frame(width:available,alignment:.center)
         }.frame(height:CGFloat(layout.height)*scale)
             .background(GeometryReader { geo in Color.clear.onAppear { available = geo.size.width }.onChange(of:geo.size.width) { _,w in available = w } })
             .background(.white)
@@ -91,8 +115,7 @@ private struct MemoryPhraseSystem: View {
         }
         if layout.bars.first?.number == 1 {
             let x = CGFloat(59+abs(fifths)*8)
-            context.draw(Text(String(score.timeSignature.numerator)).font(.system(size:18,weight:.bold,design:.serif)),at:CGPoint(x:x,y:middle-8))
-            context.draw(Text(String(score.timeSignature.denominator)).font(.system(size:18,weight:.bold,design:.serif)),at:CGPoint(x:x,y:middle+8))
+            MemoryGlyphInk.drawMeter(score.timeSignature,at:CGPoint(x:x,y:middle),in:context)
         }
         let indices = score.symbols.indices.filter { index in layout.bars.contains(where:{$0.number == score.symbols[index].measure}) }
         func position(_ index: Int) -> CGPoint {

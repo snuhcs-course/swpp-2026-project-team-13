@@ -184,10 +184,21 @@ private struct EchoDragonCharacter: View {
             let wave=reduceMotion ? 0 : sin(elapsed*(phase == .singing ? 10 : 2.2))
             let celebrating=phase == .happy || phase == .completed
             Image(imageName).resizable().scaledToFit()
-                .scaleEffect(1 + wave*(phase == .singing ? 0.012 : 0.004),anchor:.bottom)
-                .rotationEffect(.degrees(phase == .puzzled && !reduceMotion ? 2*sin(elapsed*3) : 0),anchor:.bottom)
+                .scaleEffect(1 + wave*(phase == .singing ? 0.012 : 0.004) + (phase == .completed && !reduceMotion && elapsed<1.3 ? 0.045*abs(sin(elapsed*7)) : 0),anchor:.bottom)
+                .rotationEffect(.degrees(phase == .completed && !reduceMotion && elapsed<1.3 ? 4*sin(elapsed*12) : phase == .puzzled && !reduceMotion ? 2*sin(elapsed*3) : 0),anchor:.bottom)
                 .offset(y:reduceMotion ? 0 : celebrating ? -abs(sin(min(elapsed,1.5)*7))*8*(elapsed<1.5 ? 1 : 0) : wave*2)
                 .padding(.vertical,12)
+                .overlay {
+                    if phase == .completed && !reduceMotion && elapsed < 1.3 {
+                        ForEach(0..<6,id:\.self) { i in
+                            let angle=Double(i)*Double.pi/3
+                            Image(systemName:"sparkle").font(.system(size:16+Double(i%2)*6))
+                                .foregroundStyle(i%2 == 0 ? SolfegeTheme.violet : SolfegeTheme.green)
+                                .offset(x:cos(angle)*(55+elapsed*55),y:sin(angle)*(50+elapsed*45)-20)
+                                .opacity(max(0,1-elapsed/1.3))
+                        }
+                    }
+                }
         }.onChange(of:phase) { _, _ in began=Date() }
             .accessibilityElement(children:.ignore).accessibilityLabel(description)
             .accessibilityIdentifier("echo-dragon-character")
@@ -204,12 +215,36 @@ private struct EchoDragonHearts: View {
                     EchoHeart().stroke(SolfegeTheme.muted.opacity(i<remaining ? 0 : 0.45),style:StrokeStyle(lineWidth:1.8,lineCap:.round,dash:[2.5,3]))
                     if i<remaining {
                         EchoHeart().fill(Color(red:0.88,green:0.34,blue:0.40))
-                            .transition(reduceMotion ? .opacity : .scale(scale:1.5).combined(with:.offset(y:-18)).combined(with:.opacity))
+                            .transition(reduceMotion ? .opacity : .modifier(active:HeartCrackEffect(progress:1),identity:HeartCrackEffect(progress:0)))
                     }
                 }.frame(width:27,height:25)
             }
         }.animation(.easeOut(duration:reduceMotion ? 0.15 : 0.4),value:remaining)
             .accessibilityElement(children:.ignore).accessibilityLabel("남은 하트 \(remaining)개")
+    }
+}
+
+private struct HeartCrackEffect: AnimatableModifier {
+    var progress: CGFloat
+    var animatableData: CGFloat { get { progress } set { progress=newValue } }
+    func body(content: Content) -> some View {
+        ZStack {
+            content.mask(HeartHalf(left:true)).rotationEffect(.degrees(-Double(progress)*13),anchor:.bottom)
+                .offset(x:-7*progress,y:3*progress)
+            content.mask(HeartHalf(left:false)).rotationEffect(.degrees(Double(progress)*13),anchor:.bottom)
+                .offset(x:7*progress,y:3*progress)
+        }.opacity(1-Double(progress))
+    }
+}
+private struct HeartHalf: Shape {
+    let left: Bool
+    func path(in rect: CGRect) -> Path {
+        let edge: [CGPoint] = [CGPoint(x:0.5,y:0),CGPoint(x:0.43,y:0.29),CGPoint(x:0.56,y:0.47),CGPoint(x:0.46,y:0.68),CGPoint(x:0.5,y:1)]
+        var p=Path()
+        p.move(to:CGPoint(x:rect.width*(left ? 0 : 1),y:0))
+        for point in edge { p.addLine(to:CGPoint(x:point.x*rect.width,y:point.y*rect.height)) }
+        p.addLine(to:CGPoint(x:rect.width*(left ? 0 : 1),y:rect.height));p.closeSubpath()
+        return p
     }
 }
 

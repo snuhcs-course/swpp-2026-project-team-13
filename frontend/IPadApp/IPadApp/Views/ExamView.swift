@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // Live Practice/Exam and its read-only contextual guide share one layout.
 struct ExamView: View {
@@ -74,7 +75,7 @@ struct ExamView: View {
             }
         }
     }
-    private var footer: some View { WritingScreenFooter(frozen: frozen) { actions.disabled(drawing.suppressesControls) } }
+    private var footer: some View { WritingScreenFooter(frozen: frozen) { actions.overlay { PencilAccidentalTouchShield() } } }
     private var activeMeasures: ClosedRange<Int>? {
         guard let plan=attempt?.playbackPlan, attempt?.status == "in_progress", (1...plan.steps.count).contains(player.cursor.index) else { return nil }
         let step=plan.steps[player.cursor.index-1]
@@ -123,14 +124,34 @@ struct ExamView: View {
         }
     }
     var nextSegmentEnabled: Bool {
-        attempt?.status == "in_progress" && player.cursor.phase == "gap" && player.canSkipWritingWait &&
+        attempt?.status == "in_progress" && player.canAdvancePlayback &&
             !frozen && !model.isLocked && !model.busy && !model.writingTutorialOpen
     }
     private var nextSegmentButton: some View {
-        Button { if !drawing.suppressesControls { player.skipWritingWait() } } label: { Label("다음 구간", systemImage: "forward.end.fill") }
+        Button { player.advancePlayback() } label: { Label("다음 구간", systemImage: "forward.end.fill") }
             .buttonStyle(SecondaryActionButton(minWidth: 110)).disabled(!nextSegmentEnabled)
             .accessibilityIdentifier("skip-writing-wait").tutorialTarget(.next)
     }
+}
+
+// Buttons remain available to fingers while PencilKit is writing. A Pencil or
+// broad palm contact crossing into the footer is absorbed without greying out
+// every action or imposing a cooldown after each handwritten stroke.
+private struct PencilAccidentalTouchShield: UIViewRepresentable {
+    final class Surface: UIView {
+        override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+            guard bounds.contains(point), let touches = event?.allTouches else { return false }
+            return touches.contains { touch in
+                bounds.contains(touch.location(in:self)) &&
+                    (touch.type == .pencil || (touch.type == .direct && touch.majorRadius > 38))
+            }
+        }
+    }
+    func makeUIView(context: Context) -> Surface {
+        let view = Surface(); view.backgroundColor = .clear; view.isAccessibilityElement = false
+        return view
+    }
+    func updateUIView(_ uiView: Surface, context: Context) { }
 }
 
 // Scale and all eleven listening segments share one stable progress bar.
