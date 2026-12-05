@@ -84,9 +84,11 @@ import SwiftUI
     private var scheduled: Set<Int> = []
     private var localURLs: [String:URL] = [:]
     private var freeRecall = false
+    private var silentInputKeys = Set<Int>()
     private var lastWindow: Int?
     var question: MelodyQuestion? { questions.first { $0.id == selection } }
-    var canEnter: Bool { page == .playing && !awaitingStart && !tutorialSuspended && !paused && !working && !advancing && (freeRecall || inputReady) }
+    var canEnter: Bool { page == .playing && !awaitingStart && !tutorialSuspended && !paused && !working && !advancing && (freeRecall || inputReady || (settings.mode == .memory && phase == .listen)) }
+    var canReplay: Bool { canEnter && freeRecall }
     var allEntered: Bool { answers?.pitches.allSatisfy { $0 != nil } == true }
     var currentCount: Int {
         guard let round, let answers else { return 0 }
@@ -312,6 +314,7 @@ import SwiftUI
             runner?.cancel()
             if stageMode { audio.stopClock(); audio.releaseKeys() } else { audio.stop() }
             round = value; answers = MelodyAnswers(round:value,guideFirst:true); measure = 1; freeRecall = false
+            silentInputKeys.removeAll()
             progress = 0; pulse = 0; remainingSeconds = 0; inputReady = false
             replacementMeasure = nil; message = ""; submissionCount=0; answerRevealed=false
             try audio.prepare()
@@ -367,7 +370,9 @@ import SwiftUI
                 }
                 // Stop held live keys before the next reference phrase starts.
                 if window.phase == .listen { audio.releaseKeys() }
-                phase = window.phase; measure = window.measure; lastWindow = index
+                phase = window.phase
+                if settings.mode != .memory { measure = window.measure }
+                lastWindow = index
             }
             let nextProgress: Double
             if settings.mode == .memory, window.phase == .listen, let first = value.windows.first(where: { $0.phase == .listen }) {
@@ -385,8 +390,8 @@ import SwiftUI
             audio.stopClock(); runner?.cancel(); runner = nil
             if settings.mode == .memory {
                 mutateRecord { $0.listenCompleted += 1 }
-                freeRecall = true; phase = .input; measure = 1; progress = 0; pulse = -1
-                inputStarted = ProcessInfo.processInfo.systemUptime
+                freeRecall = true; phase = .input; progress = 0; pulse = -1
+                if inputStarted == nil { inputStarted = ProcessInfo.processInfo.systemUptime }
                 advanceMemory()
             } else { finish() }
         }
@@ -407,10 +412,15 @@ import SwiftUI
         // Classify input using the audio clock, even if the UI has not refreshed yet.
         if !freeRecall { updateClock() }
         guard page == .playing, !paused else { return }
-        do { try audio.startOutput() }
-        catch { pause(); self.error=error.localizedDescription; return }
-        audio.noteOn(midi)
         guard canEnter else { return }
+        // Record fingers immediately, but do not mask the reference melody
+        // with live answer notes while it is sounding.
+        if settings.mode == .memory && !freeRecall { silentInputKeys.insert(midi) }
+        else {
+            do { try audio.startOutput() }
+            catch { pause(); self.error=error.localizedDescription; return }
+            audio.noteOn(midi)
+        }
         let accepted: Bool
         if replacementMeasure == measure { accepted = answers?.replace(measure:measure,with:midi) == true }
         else { accepted = answers?.enter(midi,measure:measure) == true }
@@ -418,21 +428,25 @@ import SwiftUI
             message = guidedPitch != nil ? "강조된 시작음을 먼저 눌러 주세요." : "이 마디는 다 채웠어요. 수정할 마디를 누르거나 제출해 주세요."
             return
         }
+        if inputStarted == nil { inputStarted = ProcessInfo.processInfo.systemUptime }
         replacementMeasure = nil; message = ""
         updateActual()
-        if freeRecall { advanceMemory() }
+        if settings.mode == .memory { advanceMemory() }
         else if settings.advanceEarly, let value = timeline, let index = value.inputIndex(at:audio.tick,bpm:settings.bpm), answers?.complete(measure) == true {
             armNext(after:index,early:true)
         }
     }
-    func keyUp(_ midi: Int) { audio.noteOff(midi) }
+    func keyUp(_ midi: Int) {
+        if silentInputKeys.remove(midi) != nil { return }
+        audio.noteOff(midi)
+    }
     private func advanceMemory() {
         guard let round, let answers else { return }
         while measure < round.score.measures && answers.complete(measure) { measure += 1 }
     }
     func undo() {
         guard canEnter else { return }
-        if freeRecall { if let previous = answers?.undo() { measure = previous } }
+        if settings.mode == .memory { if let previous = answers?.undo() { measure = previous } }
         else {
             // The current bar stays editable until its scheduled boundary.
             // Earlier timed-out bars must never be changed by an undo in this bar.
@@ -443,7 +457,7 @@ import SwiftUI
     }
     func clearBar() { guard canEnter else { return }; answers?.clear(measure:measure); replacementMeasure = nil; message = ""; updateActual() }
     func selectBar(_ bar: Int) {
-        guard freeRecall, canEnter, let round, (1...round.score.measures).contains(bar) else { return }
+        guard settings.mode == .memory, canEnter, let round, (1...round.score.measures).contains(bar) else { return }
         measure = bar
         replacementMeasure = round.targetIndices(measure:bar).contains(where:{ answers?.pitches[$0] != nil }) ? bar : nil
         message = replacementMeasure == nil ? "" : "건반을 누르면 \(bar)마디를 첫 음부터 다시 입력해요."
@@ -511,7 +525,7 @@ import SwiftUI
             priorPatternExposures:records.filter { $0.fingerprint == excerpt.fingerprint && $0.listenStarts > 0 }.count,
             expected:round.targets.map(\.midi),givenIndices:answers.givenIndices.sorted(),actual:answers.pitches)
         var updated = record
-        updated.inputPolicy = "guided-first-manual-v3"
+        updated.inputPolicy = "listen-and-enter-muted-reference-v4"
         updated.replayWithCountIn = 0; updated.replayDirect = 0
         updated.retryOf = records.last(where: { $0.setId == setId && $0.setIndex == setIndex && $0.outcome == "submitted" })?.id
         records.append(updated); currentRecordId = updated.id; persist()

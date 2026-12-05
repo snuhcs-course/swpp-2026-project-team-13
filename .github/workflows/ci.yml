@@ -98,6 +98,8 @@ jobs:
         run: python manage.py test solfege.tests_account_services solfege.tests_public_policy solfege.tests_support --noinput
       - run: python ../scripts/test_content.py
       - run: python ../scripts/test_installed_minigames.py
+      - run: python ../scripts/test_beta_polish.py
+      - run: python ../scripts/test_ipad_packaging.py
       - name: Verify online content integrity, tiny demo and device bundle policy
         run: python ../scripts/test_content_delivery.py
       - run: python ../scripts/test_engraving.py
@@ -173,6 +175,17 @@ jobs:
             dist/ipad/INSTALL-WINDOWS.md
             dist/ipad/build-info.json
             dist/ipad/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - name: Package local-server IPA from the same device build
+        run: python3 scripts/package-ipad.py --app build/Device/Build/Products/Debug-iphoneos/IPadApp.app --output dist/ipad-local --local-server
+      - name: Upload local-server installation package
+        uses: actions/upload-artifact@v4
+        with:
+          name: solfege-iPad-local-server
+          path: dist/ipad-local/
           if-no-files-found: error
           retention-days: 14
           compression-level: 0

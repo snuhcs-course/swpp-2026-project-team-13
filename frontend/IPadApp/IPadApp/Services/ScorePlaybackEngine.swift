@@ -57,8 +57,29 @@ import AudioToolbox
     private var outputGain: Float = 1
     private var noteVelocity = 80
     var canSkipWritingWait: Bool { prepared && isPlaying && cursor.canSkipForward }
+    var canAdvancePlayback: Bool {
+        prepared && isPlaying && !tutorialSuspended &&
+        (cursor.canSkipForward || (cursor.phase == "segment" && (cursor.index == 0 || cursor.index == 11)))
+    }
 
     init(graph: PianoAudioGraph = PianoAudioGraph()) { audioGraph = graph }
+
+    // Forward remains available while listening. The last segment advances to
+    // its final writing allowance, rather than silently submitting the answer.
+    func advancePlayback() {
+        guard canAdvancePlayback else { return }
+        if cursor.index == 0 { jump(to:1); return }
+        if cursor.index == 11 {
+            playbackGeneration = UUID(); runner?.cancel(); runner = nil
+            waitAnchor = nil; segmentAnchor = nil; silence(); isPlaying = false
+            cursor.phase = "gap"; cursor.shortenedGap = nil; cursor.segmentOffsetMs = nil
+            cursor.remainingWaitMs = plan?.steps.last?.pauseAfterMs ?? 120_000
+            do { try onCursor?(cursor); resume() }
+            catch { pause(); onError?(error) }
+            return
+        }
+        skipWritingWait()
+    }
 
     func skipWritingWait() {
         guard prepared, isPlaying else { return }

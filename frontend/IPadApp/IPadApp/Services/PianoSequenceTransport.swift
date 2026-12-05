@@ -71,8 +71,7 @@ import AVFoundation
     }
     // Live keys can resume output without restarting the reference timeline.
     func startOutput() throws {
-        graph.restoreOutputGain()
-        if !engine.isRunning { engine.prepare(); try engine.start() }
+        try graph.startOutput()
     }
     // Never restart implicitly or swallow an I/O start error in stop().
     func stop() { graph.fadeBeforePause(); engine.pause(); sequencer.stop() }

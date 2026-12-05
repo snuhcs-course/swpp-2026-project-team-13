@@ -2,6 +2,12 @@ import XCTest
 @testable import SolfegeCore
 
 final class EchoIntervalStageTests: XCTestCase {
+    func testFirstStagePracticesIntervalsFromSeveralStartingNotes() {
+        let questions=EchoIntervalStage(1).questions
+        XCTAssertGreaterThan(Set(questions.map(\.replyStart)).count,5)
+        XCTAssertGreaterThan(Set(questions.map { $0.call[0] }).count,5)
+        XCTAssertEqual(questions.prefix(3).map(\.distance),[2,2,2])
+    }
     func testTenStagesMatchRequestedIntervalCurriculum() {
         let expected=[[1,2],[3,4],Array(1...4),[5,6,7],Array(1...7),[8,9],[10,11],Array(1...12),Array(1...12),Array(1...24)]
         let stairs=DrillStairs.stages.filter { $0.game == .echoDragon }

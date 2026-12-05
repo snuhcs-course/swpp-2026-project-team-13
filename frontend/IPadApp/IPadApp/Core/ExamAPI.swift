@@ -156,13 +156,15 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
         return r
     }
     func execute(_ request: URLRequest, limit: Int, retry retryEnabled: Bool = true, expectsNoContent: Bool = false) async throws -> Data {
+        var recoveredSession: URLSession?
+        defer { recoveredSession?.finishTasksAndInvalidate() }
         for trial in 0..<3 {
             do {
                 guard isCurrent() else { throw CancellationError() }
                 // One timing per attempt, whether it ends in a response, an error or cancellation.
                 let finish = HTTPInstrumentation.begin?(request); var statusCode: Int?; var received = 0
                 defer { finish?(statusCode, received) }
-                let (bytes, rawResponse) = try await session.bytes(for: request, delegate: redirectDelegate)
+                let (bytes, rawResponse) = try await (recoveredSession ?? session).bytes(for: request, delegate: redirectDelegate)
                 guard let response = rawResponse as? HTTPURLResponse else { throw SolfegeError.transport("잘못된 HTTP 응답입니다.") }
                 statusCode = response.statusCode
                 guard isCurrent() else { throw CancellationError() }
@@ -196,6 +198,13 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
                 NetworkDiagnostics.record(error,request:request,trial:trial)
                 let retry = Self.retryPolicy(error, trial: trial)
                 guard retryEnabled, trial < 2, let delay = retry else { throw error }
+                if let error = error as? URLError, error.code == .secureConnectionFailed {
+                    // A fresh session repeats normal TLS trust
+                    // validation. Preserve the exact body and Idempotency-Key.
+                    guard ["GET","HEAD"].contains(request.httpMethod ?? "GET") ||
+                            request.value(forHTTPHeaderField:"Idempotency-Key") != nil else { throw error }
+                    recoveredSession = URLSession(configuration:session.configuration)
+                }
                 try await Task.sleep(for: .seconds(delay))
             }
         }
@@ -214,6 +223,8 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
             return max(backoff, max(header ?? 0, Double(e?.error.retryAfterMs ?? 0) / 1000))
         }
         if let urlError = error as? URLError, [.timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed].contains(urlError.code) { return backoff }
+        if let urlError = error as? URLError, urlError.code == .secureConnectionFailed, trial == 0,
+           !NetworkDiagnostics.containsCertificateError(error) { return 0.35 }
         return nil
     }
     func json<T: Decodable>(_ path: String, method: String = "GET", body: Data? = nil, key: UUID? = nil) async throws -> T {

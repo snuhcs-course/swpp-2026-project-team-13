@@ -18,6 +18,39 @@ final class StubProtocol:URLProtocol {
     override func stopLoading() { }
 }
 @MainActor final class HTTPContractTests:XCTestCase {
+    func testOneTransientTLSRecoveryReusesExactBodyAndIdempotencyKey() async throws {
+        let config=URLSessionConfiguration.ephemeral;config.protocolClasses=[StubProtocol.self]
+        let api=try HTTPExamAPI(base:URL(string:"https://api.sori.example/api/v1/")!,token:"fixture",session:URLSession(configuration:config))
+        let body=Data("same frozen answer".utf8), key=UUID()
+        let request=try api.request(api.endpoint("attempts/fixture/submit/"),method:"POST",body:body,contentType:"application/json",key:key)
+        var count=0
+        StubProtocol.handler={ r in
+            count+=1
+            XCTAssertEqual(r.httpBody,body)
+            XCTAssertEqual(r.value(forHTTPHeaderField:"Idempotency-Key"),key.uuidString.lowercased())
+            if count==1 { throw URLError(.secureConnectionFailed) }
+            return (200,"application/json",Data("{}".utf8))
+        }
+        defer { StubProtocol.handler=nil }
+        _=try await api.execute(request,limit:128)
+        XCTAssertEqual(count,2)
+        XCTAssertNil(HTTPExamAPI.retryPolicy(URLError(.secureConnectionFailed),trial:1))
+    }
+    func testCertificateErrorsAreNotRetriedAndUnkeyedMutationsAreNotReplayed() async throws {
+        let wrapped=NSError(domain:NSURLErrorDomain,code:URLError.secureConnectionFailed.rawValue,
+                            userInfo:[NSUnderlyingErrorKey:NSError(domain:NSURLErrorDomain,code:URLError.serverCertificateUntrusted.rawValue)])
+        XCTAssertTrue(NetworkDiagnostics.containsCertificateError(wrapped))
+        XCTAssertNil(HTTPExamAPI.retryPolicy(wrapped,trial:0))
+        let config=URLSessionConfiguration.ephemeral;config.protocolClasses=[StubProtocol.self]
+        let api=try HTTPExamAPI(base:URL(string:"https://api.sori.example/api/v1/")!,token:"fixture",session:URLSession(configuration:config))
+        var count=0
+        StubProtocol.handler={ _ in count+=1;throw URLError(.secureConnectionFailed) }
+        defer { StubProtocol.handler=nil }
+        do {
+            _=try await api.execute(api.request(api.endpoint("auth/login/"),method:"POST"),limit:128)
+            XCTFail("An unkeyed mutation must not be replayed")
+        } catch { XCTAssertEqual(count,1) }
+    }
     func testExamOfferUsesAuthenticatedReadAndDecodesContinuousScores() async throws {
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [StubProtocol.self]
         let api = try HTTPExamAPI(base:URL(string:"https://api.sori.example/api/v1/")!,token:"test-token",session:URLSession(configuration:config))
