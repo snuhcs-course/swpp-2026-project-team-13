@@ -62,6 +62,10 @@ policy approval, and fetching the pinned instrument resources:
 python3 scripts/archive_testflight.py --team-id YOURTEAMID --build-number NEW_INTEGER --bundle-id org.snuhcs.team13.ipadapp
 ```
 
+Signing uses whichever Apple ID of the paid team is added under Xcode > Settings >
+Accounts on that Mac; the script passes `-allowProvisioningUpdates`, so Xcode can
+fetch the team's certificates and profiles there on first use.
+
 The build number must exceed prior uploads. The script archives and exports,
 checks the slim bundle, and **does not upload**. Check public policy URLs and
 account deletion on the real server. Final upload and App Store Connect privacy

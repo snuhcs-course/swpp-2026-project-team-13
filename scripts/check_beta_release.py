@@ -27,6 +27,11 @@ def check(app=None):
         resource='privacy-policy-ko-v1.txt' if name=='privacy' else 'terms-of-use-ko-v1.txt'
         if (RES/resource).read_text(encoding='utf-8') != body: errors.append(name+' 앱 문서와 서버 문서가 다릅니다.')
         if app and not (Path(app)/resource).is_file(): errors.append(name+' 문서가 앱에 포함되지 않았습니다.')
+    # Kept out of Git and placed on each Mac, so an archive can silently lose them.
+    local={'GeneralUser-GS.sf2':RES,'melody-classical-piano.sf2':RES,'GoogleService-Info.plist':RES.parent}
+    for name,folder in local.items():
+        if not (folder/name).is_file(): errors.append('이 Mac에 '+name+' 파일이 없습니다. 음원은 scripts/fetch_soundfont.py·fetch_classical_piano.py로 받고, Firebase 설정은 팀에서 받아 넣으세요.')
+        elif app and not (Path(app)/name).is_file(): errors.append(name+' 파일이 앱에 포함되지 않았습니다.')
     privacy=plistlib.loads((ROOT/'frontend/IPadApp/IPadApp/PrivacyInfo.xcprivacy').read_bytes())
     reasons={r['NSPrivacyAccessedAPIType']:r['NSPrivacyAccessedAPITypeReasons'] for r in privacy['NSPrivacyAccessedAPITypes']}
     for name in ('UserDefaults','SystemBootTime','FileTimestamp'):
