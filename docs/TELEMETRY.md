@@ -2,6 +2,8 @@
 
 iPad 앱은 Firebase로 네 가지 필수 텔레메트리를 보냅니다. 코드는 `frontend/IPadApp/IPadApp/Services/Telemetry.swift`와 `Core/Instrumentation.swift`에 있습니다.
 
+핵심 기능과 콘텐츠를 평가하기 위한 확장 설계(서버 학습 리포트 포함)는 [TELEMETRY-DESIGN.md](TELEMETRY-DESIGN.md)에 있습니다.
+
 | 항목 | Firebase 제품 | 앱이 보내는 것 | 콘솔에서 보는 곳 |
 |---|---|---|---|
 | ANR | Analytics, Crashlytics | 포그라운드에서 메인 스레드가 2초 이상 응답하지 않으면 `app_hang` 이벤트(`duration_ms`, `severity`, `screen`)와 Crashlytics non-fatal(`AppHang`, 2초 이상은 코드 2000, 5초 이상은 코드 5000) | Analytics 이벤트 `app_hang`, Crashlytics의 비심각(non-fatal) 문제 |
@@ -13,6 +15,9 @@ iPad 앱은 Firebase로 네 가지 필수 텔레메트리를 보냅니다. 코�
 - **ANR률**: 그날 앱을 쓴 사용자 중 `app_hang`을 1번 이상 겪은 사용자의 비율입니다. 목표는 1% 미만입니다.
 - **보내지 않는 것**: 아이디, 표시 이름, 비밀번호, 답안, 필기, 요청 URL의 쿼리 문자열. URL 안의 UUID와 해시는 `:id`로 바꿔서 보냅니다. 광고 식별자(IDFA)를 수집하지 않는 `FirebaseAnalyticsCore`를 씁니다.
 - `GoogleService-Info.plist`가 없는 빌드(CI 등)와 테스트 실행 중에는 아무것도 보내지 않습니다.
+- **동의**: 계정의 선택 동의 `telemetry`(`me/consents/`)에 동의한 경우에만 Analytics, Crashlytics, Performance를 켭니다. Info.plist에서 셋 다 꺼진 채로 시작하고, 동의 여부를 모르면(로그아웃, 오프라인, 계정 전환) 켜지 않습니다. 설정의 "선택 정보 수집"으로 철회하면 바로 끄고 보내지 않은 Crashlytics 보고서를 지웁니다. 같은 동의가 서버의 `client_stats`와 미니게임 기록에도 적용됩니다([TELEMETRY-DESIGN.md 5](TELEMETRY-DESIGN.md#5-개인정보와-동의)).
+- **사용자 속성**: `build_channel`(debug, alpha, beta, release), `practice_level`(마지막으로 고른 연습 레벨 1–9), `rating_bucket`(시험 레이팅의 정수 부분). 리포트에서 `build_channel = debug`를 빼면 팀의 개발용 사용이 빠집니다. `build_channel`은 빌드 설정 `SORI_BUILD_CHANNEL`에서 오고, CI가 만드는 설치용 IPA는 `alpha`입니다. 베타 배포 때는 `.github/workflows/ci.yml`의 값을 `beta`로 바꿉니다.
+- **빌드 번호**: CI 설치용 IPA는 `CFBundleVersion`에 GitHub Actions 실행 번호를 씁니다. Crashlytics와 Analytics에서 빌드별로 나눠 볼 수 있습니다. 로컬 빌드는 1입니다.
 
 ## 기능 이벤트
 
@@ -21,11 +26,21 @@ iPad 앱은 Firebase로 네 가지 필수 텔레메트리를 보냅니다. 코�
 | `screen_view` | 화면이 바뀔 때 | `screen_name`(main, home, practiceLevels, classical, dailyTraining, minigames, exam, result, settings 등) |
 | `practice_start`, `exam_start` | 연습과 시험을 시작할 때 | `screen` |
 | `answer_submit` | 답안을 제출할 때 | `mode`(practice, exam) |
-| `grading_retry` | AI 채점을 다시 요청할 때 | — |
-| `feedback_rating` | AI 피드백에 별점을 줄 때 | — |
+| `exam_exit` | 제출하지 않고 시험·연습 화면을 떠날 때 | `mode`, `progress_index`(0–12, 들은 구간), `level`(연습 레벨, 클래식은 0) |
+| `submit_failed` | 제출이 실패할 때 | `mode`, `step`(reconcile, save, upload, submit, result), `code` |
+| `result_view` | 결과 화면을 떠날 때 | `mode`, `feedback_opened`, `annotation_opened`(0/1), `replay_count`, `duration_s` |
+| `exam_offer` | 추천 시험 3개를 보여 줄 때, 고를 때, 고르지 않고 떠날 때 | `action`(shown, accepted, declined), 고를 때 `category`(easy, matched, challenge) |
+| `level_test_stage` | 레벨 테스트 단계를 시작·제출할 때, 테스트를 끝내거나 건너뛸 때 | `stage`, `action`(start, finish, complete, skip) |
 | `minigame_start` | 미니게임에 들어갈 때 | `game`(echoDragon, memoryRun, rhythmPuzzle), `source`(stairs, daily) |
+| `minigame_end` | 미니게임 한 문제(Echo Dragon은 한 스테이지)가 끝날 때 | `game`, `source`, `level`, `outcome`(clear, fail, quit, technical_error), `duration_s` |
+| `drill_stage_clear` | 계단 스테이지를 처음 깰 때 | `stage`, `game` |
+| `daily_item_complete` | Daily 항목을 끝낼 때 | `kind`(memoryRun, rhythmPuzzle, practice), `position`(1–4) |
+| `daily_set_complete` | 그날 세트를 다 끝냈을 때 | `streak` |
+| `error_shown` | 오류 안내를 띄울 때 | `code`(서버 오류 코드 또는 storage, transport, offline 같은 분류) |
 | `login`, `sign_up` | 로그인과 회원가입에 성공할 때 | `method`=password |
 | `app_hang` | ANR이 끝났을 때 | `duration_ms`, `severity`(hang, severe), `screen` |
+
+`code` 매개변수에는 오류 메시지 원문을 넣지 않습니다. AI 피드백 별점과 채점 재요청은 서버(`AIFeedbackRating`, `GradingJob`)에 문제·버전과 함께 남으므로 Firebase 이벤트로 보내지 않습니다.
 
 ## 처음 설정 (Firebase 콘솔에서 직접)
 
@@ -36,9 +51,12 @@ iPad 앱은 Firebase로 네 가지 필수 텔레메트리를 보냅니다. 코�
    - 콘솔의 "SDK 추가"와 "초기화 코드 추가" 단계는 이미 코드에 반영되어 있으니 건너뜁니다.
 3. 왼쪽 메뉴에서 **Crashlytics**와 **Performance**를 한 번씩 열고, "시작하기" 버튼이 있으면 누릅니다.
 4. 매개변수별로 나눠 보려면 Analytics → 관리 → 맞춤 정의에서 등록합니다.
-   - 이벤트 범위 맞춤 측정기준: `game`, `source`, `mode`, `screen`, `severity`
-   - 맞춤 측정항목: `duration_ms`(단위: 밀리초)
+   - 이벤트 범위 맞춤 측정기준: `game`, `source`, `mode`, `screen`, `severity`, `outcome`, `level`, `step`, `code`, `action`, `category`, `kind`
+   - 맞춤 측정항목: `duration_ms`(밀리초), `duration_s`(초), `progress_index`, `replay_count`, `feedback_opened`, `annotation_opened`, `stage`, `position`, `streak`
+   - 사용자 범위 맞춤 측정기준: `build_channel`, `practice_level`, `rating_bucket`
+   - GA4 한도는 이벤트 범위 맞춤 측정기준 50개, 사용자 속성 25개입니다.
 5. 프로젝트 설정 → 사용자 및 권한에서 팀원을 추가합니다.
+6. **경보**: 프로젝트 설정의 알림(Alerts)에서 Crashlytics 알림을 켭니다. 새 치명적 문제, 새 비치명적 문제, 회귀 문제, 급증(velocity) 문제를 모두 켭니다. 알림은 각 팀원이 자기 계정에서 켜야 이메일을 받습니다. 콘솔 메뉴 이름은 바뀔 수 있습니다. 서버 경보는 [deploy/README.md](../deploy/README.md#경보와-킬-스위치)를 봅니다.
 
 ## 동작 확인
 
@@ -47,7 +65,7 @@ iPad 앱은 Firebase로 네 가지 필수 텔레메트리를 보냅니다. 코�
 3. **크래시와 ANR**: Xcode 디버거가 붙어 있으면 크래시와 멈춤이 전송되지 않습니다.
    1. Xcode에서 실행한 뒤 Xcode의 Stop 버튼으로 디버거를 끊습니다.
    2. iPad 홈 화면에서 앱을 직접 엽니다.
-   3. 설정의 "앱 품질 통계" 카드에서 **3초 멈춤 테스트**를 누릅니다. Debug 빌드이고 plist가 있을 때만 보입니다.
+   3. 설정의 "선택 정보 수집"이 켜져 있는지 확인하고, "개발 도구"에서 **3초 멈춤 테스트**를 누릅니다. Debug 빌드에서 개발 도구가 켜져 있고 plist가 있을 때만 보입니다.
    4. 이어서 **강제 종료 테스트**를 누릅니다.
    5. 앱을 다시 엽니다. Crashlytics는 다음 실행 때 보고서를 보냅니다. 몇 분 뒤 Crashlytics에 크래시 1건과 `AppHang` non-fatal 1건이 보입니다.
 4. **응답 시간**: 문제를 하나 풀고 제출합니다. 몇 시간 안에 Performance의 네트워크 요청 탭에 `/api/v1/...` URL 패턴이 보이고, 맞춤 트레이스 탭에 `question_prepare`와 `grading_wait`가 보입니다.

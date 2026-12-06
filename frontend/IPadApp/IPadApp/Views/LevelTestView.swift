@@ -5,6 +5,7 @@ import SwiftUI
 struct LevelTestView: View {
     @ObservedObject var model: AppModel
     @State private var confirmingSkip = false
+    @State private var confirmingStop = false
 
     private var phase: LevelTestPhase {
         // A stage just submitted here is newer than the cached server progress.
@@ -39,6 +40,19 @@ struct LevelTestView: View {
                                           cancel: { confirmingSkip = false })
             }
         }
+        .overlay {
+            if confirmingStop {
+                ZStack {
+                    Color.black.opacity(0.25).ignoresSafeArea()
+                    AnswerConfirmation(title:"레벨 테스트를 여기서 마칠까요?",
+                        message:"지금까지의 결과로 첫 레이팅을 정해요.",
+                        confirmTitle:"여기서 마치기",cancelTitle:"계속 도전하기",confirmIdentifier:"confirm-level-test-stop") {
+                            confirmingStop = false; Task { await model.finishLevelTest() }
+                        } cancel: { confirmingStop = false }
+                        .frame(maxWidth:430)
+                }
+            }
+        }
         .task(id:model.pollGeneration) { await model.pollLevelTest() }
         .accessibilityIdentifier("level-test")
     }
@@ -57,7 +71,7 @@ struct LevelTestView: View {
                 LevelTestScoreCard(stage:stage, grade:grade, passGrade:passGrade, grading:nil, details:details)
                 LevelTestOfferCard(nextStage:stage+1, busy:model.busy,
                                    next: { Task { await model.startLevelTestStage() } },
-                                   stop: { Task { await model.finishLevelTest() } })
+                                   stop: { confirmingStop = true })
             }
         case .ended(let stage, let grade, _):
             LevelTestStageScreen {
@@ -89,9 +103,9 @@ private struct LevelTestHeader: View {
     var body: some View {
         HStack {
             BackNavigationButton(title:"홈",identifier:"level-test-home",action:home)
-                .frame(width:140, alignment:.leading)
+                .frame(minWidth:140, alignment:.leading)
             Spacer()
-            Text(title).font(.system(size:20, weight:.bold)).accessibilityAddTraits(.isHeader)
+            Text(title).font(.system(size:20, weight:.bold)).lineLimit(1).accessibilityAddTraits(.isHeader)
             Spacer()
             Color.clear.frame(width:140, height:1)
         }
@@ -249,6 +263,7 @@ private struct LevelTestScoreCard: View {
                 HStack(spacing:14) {
                     if grading?.status != "failed" { ProgressView().controlSize(.large) }
                     Text(grading?.status == "failed" ? "채점을 완료하지 못했어요" :
+                            grading?.stage == "paused" ? "AI 채점을 잠시 멈췄어요" :
                             grading?.stage == "feedback" ? "피드백을 정리하고 있어요" : "채점 중이에요")
                         .font(.system(size:28, weight:.bold))
                 }.frame(height:112, alignment:.leading)
@@ -317,7 +332,7 @@ private struct LevelTestOfferCard: View {
                 Text(last ? "LAST STEP" : "NEXT STEP").font(.system(size:12, weight:.heavy)).tracking(2).foregroundStyle(SolfegeTheme.violet)
                 Text(last ? "훌륭해요! 마지막으로 고급 문제도 풀어볼까요?" : "잘 풀었어요! 중간 난이도에도 도전해볼까요?")
                     .font(.system(size:21, weight:.heavy)).fixedSize(horizontal:false, vertical:true)
-                Text(last ? "가장 어려운 단계예요. 끝나면 바로 결과를 보여드려요." : "한 문제만 더 풀면 첫 레이팅을 더 정확하게 잡을 수 있어요.")
+                Text(last ? "마지막 문제예요. 채점이 끝나면 첫 레이팅을 정해요." : "최대 2문제에 더 도전할 수 있어요.")
                     .font(.system(size:14)).foregroundStyle(SolfegeTheme.softInk).fixedSize(horizontal:false, vertical:true)
             }.frame(maxWidth:.infinity, alignment:.leading)
             VStack(spacing:6) {
@@ -372,7 +387,7 @@ private struct LevelTestGradingCard: View {
     let retry: () -> Void
     var body: some View {
         HStack(spacing:24) {
-            Text(grading?.status == "failed" ? (grading?.failure?.message ?? "결과를 다시 확인해 주세요.") : "채점이 끝나면 다음 단계를 알려드려요.")
+            Text(grading?.status == "failed" ? (grading?.failure?.message ?? "결과를 다시 확인해 주세요.") : "채점에는 약 1분이 걸려요. 끝나면 다음 단계를 알려드려요.")
                 .font(.system(size:15)).foregroundStyle(SolfegeTheme.softInk)
                 .frame(maxWidth:.infinity, alignment:.leading)
             if grading?.canRetry == true {

@@ -77,11 +77,11 @@ struct ContentView: View {
                     // S9 shows the question's title; S16 never reveals which question was recommended.
                     if model.screen == .question, let question = model.selectedQuestion {
                         Text(model.selectedMode == .exam ? examTitle : model.displayTitle(question))
-                            .font(.system(size: 22, weight: .bold)).foregroundStyle(SolfegeTheme.ink).accessibilityAddTraits(.isHeader)
+                            .font(.system(size: 22, weight: .bold)).foregroundStyle(SolfegeTheme.ink).lineLimit(1).accessibilityAddTraits(.isHeader)
                     } else if model.screen == .exam, let attempt = model.session?.attempt {
                         // S11: only Practice names the question; Exam stays anonymous.
                         Text(attempt.studyMode == .exam ? examTitle : model.displayTitle(attempt.question))
-                            .font(.system(size: 20, weight: .bold)).foregroundStyle(SolfegeTheme.ink).accessibilityAddTraits(.isHeader)
+                            .font(.system(size: 20, weight: .bold)).foregroundStyle(SolfegeTheme.ink).lineLimit(1).accessibilityAddTraits(.isHeader)
                     }
                 }
             }
@@ -112,22 +112,33 @@ struct ContentView: View {
     private var examTitle: String {
         model.session?.attempt.levelTestStage != nil && model.session?.attempt.question.id == model.selectedQuestion?.id ? "레벨 테스트" : StudyMode.exam.title
     }
-    @ViewBuilder private var backButton: some View {
+    /// The toolbar's one back control: its label, where it leads and its test identifier.
+    private var backDestination: (title: String, screen: AppModel.Screen, identifier: String?)? {
         if [.question,.exam,.result].contains(model.screen) {
             let target = model.screen == .result ? model.resultLibraryScreen : model.selectedMode == .exam ? .main : model.questionLibraryScreen
-            back(target == .classical ? "클래식" : target == .main ? "홈" : target == .dailyTraining ? "오늘의 트레이닝" : model.selectedMode.title, to: target)
+            let title = target == .classical ? "클래식" : target == .main ? "홈" : target == .dailyTraining ? "오늘의 트레이닝" : model.selectedMode.title
+            return (model.screen == .exam ? "나가기" : title, target, nil)
         } else if model.needsAuthentication {
-            back("돌아가기", to: .main).accessibilityIdentifier("back-to-auth")
-        } else if model.screen == .practiceQuestions {
-            back("난이도 선택", to: .practiceLevels)
+            return ("돌아가기", .main, "back-to-auth")
         } else if model.screen == .classical {
-            back(model.selectedMode.title, to: model.libraryScreen)
+            return (model.selectedMode.title, model.libraryScreen, nil)
         } else if model.screen != .main {
-            back("홈", to: .main).disabled(model.busy || model.authenticating).accessibilityIdentifier("back-to-home")
+            return ("홈", .main, "back-to-home")
+        }
+        return nil
+    }
+    @ViewBuilder private var backButton: some View {
+        if let destination = backDestination {
+            back(destination.title, to: destination.screen)
+                .disabled(destination.identifier == "back-to-home" && model.authenticating)
+                .modifier(OptionalIdentifier(identifier: destination.identifier))
+                // A bar button keeps the width it was first measured at. A new identity per
+                // label makes the bar measure "오늘의 트레이닝" again after a shorter "홈".
+                .id(destination.title)
         }
     }
     private func back(_ title: String, to screen: AppModel.Screen) -> some View {
-        Button {
+        BackNavigationButton(title: title, accessibilityLabel: model.screen == .exam ? title : nil) {
             if model.screen == .exam, model.session?.attempt.status == "in_progress" {
                 exitTarget=screen; exitWasPlaying=model.player.isPlaying
                 if model.session?.attempt.studyMode == .practice { model.player.pause() }
@@ -136,13 +147,7 @@ struct ContentView: View {
                 // A prepared but unstarted Practice has nothing to lose; leaving still ends it.
                 model.leaveWritingScreen(to:screen)
             } else { model.navigate(screen) }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName:"chevron.left").font(.system(size: 17, weight: .semibold))
-                Text(model.screen == .exam ? "나가기" : title).font(.system(size: 16))
-            }.foregroundStyle(SolfegeTheme.violet).frame(minHeight: 44).contentShape(Rectangle())
         }
-            .buttonStyle(BorderlessBackStyle())
             .disabled(model.writingTutorialOpen || model.busy || model.drawing.suppressesControls)
     }
 }

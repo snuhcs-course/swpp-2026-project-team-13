@@ -18,7 +18,8 @@ import AVFoundation
         VStack(spacing:0) {
             HStack(spacing:14) {
                 if game.challenge != nil && stage == nil {
-                    Button { game.map() } label: { Label("레벨맵",systemImage:"chevron.left") }
+                    Button { game.map() } label: { Label("레벨맵",systemImage:"chevron.left").lineLimit(1) }
+                        .fixedSize(horizontal:true,vertical:false).layoutPriority(1)
                 }
                 Text("에코 드래곤").font(.title2.bold()).foregroundStyle(SolfegeTheme.ink)
                 if let stage { StageChip(stage:stage.stage) }

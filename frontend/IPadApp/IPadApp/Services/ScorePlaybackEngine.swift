@@ -57,8 +57,29 @@ import AudioToolbox
     private var outputGain: Float = 1
     private var noteVelocity = 80
     var canSkipWritingWait: Bool { prepared && isPlaying && cursor.canSkipForward }
+    var canAdvancePlayback: Bool {
+        prepared && isPlaying && !tutorialSuspended &&
+        (cursor.canSkipForward || (cursor.phase == "segment" && (cursor.index == 0 || cursor.index == 11)))
+    }
 
     init(graph: PianoAudioGraph = PianoAudioGraph()) { audioGraph = graph }
+
+    // Forward remains available while listening. The last segment advances to
+    // its final writing allowance, rather than silently submitting the answer.
+    func advancePlayback() {
+        guard canAdvancePlayback else { return }
+        if cursor.index == 0 { jump(to:1); return }
+        if cursor.index == 11 {
+            playbackGeneration = UUID(); runner?.cancel(); runner = nil
+            waitAnchor = nil; segmentAnchor = nil; silence(); isPlaying = false
+            cursor.phase = "gap"; cursor.shortenedGap = nil; cursor.segmentOffsetMs = nil
+            cursor.remainingWaitMs = plan?.steps.last?.pauseAfterMs ?? 120_000
+            do { try onCursor?(cursor); resume() }
+            catch { pause(); onError?(error) }
+            return
+        }
+        skipWritingWait()
+    }
 
     func skipWritingWait() {
         guard prepared, isPlaying else { return }
@@ -166,11 +187,7 @@ import AudioToolbox
         let prefix = count?.totalTicks ?? 0
         let lead = leadTicks(index)
         let piano = events.map { MusicEvent(midi:$0.midi,onset:$0.onset+prefix+lead,duration:$0.duration) }
-        let clicks = count.map { count in
-            (0..<(count.measures*count.beatsPerMeasure)).map {
-                MusicEvent(midi:60,onset:$0*count.ticksPerBeat+lead,duration:min(40,count.ticksPerBeat))
-            }
-        } ?? []
+        let clicks = count?.events(leadTicks:lead) ?? []
         return SegmentAudio(piano:piano,clicks:clicks,ticks:ticks+prefix+lead)
     }
     private func sequence(index: Int) throws -> PianoSequenceTransport {

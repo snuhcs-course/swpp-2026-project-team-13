@@ -6,17 +6,23 @@ import FirebaseCore
 import FirebaseCrashlytics
 import FirebasePerformance
 
-/// Firebase telemetry (docs/TELEMETRY.md):
-/// - Crash Report: Crashlytics, automatic once configured.
+/// Firebase telemetry (docs/TELEMETRY.md, docs/TELEMETRY-DESIGN.md):
+/// - Crash Report: Crashlytics, once the account allows it.
 /// - ANR: `HangDetector` reports a main thread unresponsive for 2 s or more as `app_hang`.
-/// - Feature Usage: `screen_view` per screen and one Analytics event per feature.
+/// - Feature Usage: `screen_view` per screen and the events in `Event`.
 /// - Response Time: a Performance network metric per HTTP attempt and custom traces.
-/// Nothing is sent without GoogleService-Info.plist in the bundle, and never under tests.
-/// Reports carry no account names, answers or handwriting.
+/// Nothing is sent without GoogleService-Info.plist in the bundle, never under tests, and
+/// never unless the signed-in account accepted analytics (`me/consents/`). Reports carry no
+/// account names, answers, handwriting or free text: parameters are fixed labels and small numbers.
 @MainActor enum Telemetry {
     private(set) static var enabled = false
     private static var screen = "launch"
     private static var traces: [String: Trace] = [:]
+    /// debug, alpha, beta or release, from the SORI_BUILD_CHANNEL build setting.
+    static var buildChannel: String {
+        let value = Bundle.main.object(forInfoDictionaryKey: "SoriBuildChannel") as? String ?? ""
+        return ["debug", "alpha", "beta", "release"].contains(value) ? value : "debug"
+    }
 
     static func start() {
         guard !enabled, ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil,
@@ -32,6 +38,7 @@ import FirebasePerformance
 
     /// The signed-in account's `telemetry_enabled` (`me/consents/`). Off when undecided,
     /// declined, offline, signed out or switching accounts; nothing is queued for later.
+    /// Also gates the server-side analytics data: `client_stats` and Memory run/Echo Dragon plays.
     private(set) static var allowed = false
     private static var usage: Bool { enabled && allowed }
     private static var diagnostics: Bool { enabled && allowed }
@@ -45,15 +52,19 @@ import FirebasePerformance
         Performance.sharedInstance().isDataCollectionEnabled = value
         if !value { traces = [:] }   // dropped unstopped, so nothing is sent
         Crashlytics.crashlytics().setCrashlyticsCollectionEnabled(value)
-        if !value { Crashlytics.crashlytics().deleteUnsentReports() }
+        if !value { Crashlytics.crashlytics().deleteUnsentReports(); return }
+        Analytics.setUserProperty(buildChannel, forName: "build_channel")
+        Crashlytics.crashlytics().setCustomValue(buildChannel, forKey: "build_channel")
     }
 
     // MARK: Feature usage
 
-    enum Feature: String {
+    enum Event: String {
         case practiceStart = "practice_start", examStart = "exam_start", answerSubmit = "answer_submit"
-        case gradingRetry = "grading_retry", feedbackRating = "feedback_rating"
-        case minigameStart = "minigame_start"
+        case minigameStart = "minigame_start", minigameEnd = "minigame_end", drillStageClear = "drill_stage_clear"
+        case examExit = "exam_exit", resultView = "result_view", examOffer = "exam_offer", levelTestStage = "level_test_stage"
+        case dailyItemComplete = "daily_item_complete", dailySetComplete = "daily_set_complete"
+        case submitFailed = "submit_failed", errorShown = "error_shown"
     }
 
     static func screen(_ name: String) {
@@ -62,10 +73,20 @@ import FirebasePerformance
         if diagnostics { Crashlytics.crashlytics().setCustomValue(name, forKey: "screen") }
     }
 
-    /// Counts one use of a feature. Parameter values are short fixed labels, never user input.
-    static func feature(_ feature: Feature, _ parameters: [String: String] = [:]) {
+    /// Logs one event. Values are fixed labels (String) or small integers, never user input.
+    static func log(_ event: Event, _ parameters: [String: Any] = [:]) {
         guard usage else { return }
-        Analytics.logEvent(feature.rawValue, parameters: parameters.merging(["screen": screen]) { value, _ in value })
+        Analytics.logEvent(event.rawValue, parameters: parameters.merging(["screen": screen]) { value, _ in value })
+    }
+
+    /// Segments for Analytics reports; nil clears the property.
+    static func setPracticeLevel(_ level: Int?) {
+        guard usage else { return }
+        Analytics.setUserProperty(level.map(String.init), forName: "practice_level")
+    }
+    static func setRating(_ rating: Double?) {
+        guard usage else { return }
+        Analytics.setUserProperty(rating.flatMap(TelemetryLabel.ratingBucket), forName: "rating_bucket")
     }
 
     static func login(signup: Bool) {

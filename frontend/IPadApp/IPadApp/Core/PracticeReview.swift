@@ -1,5 +1,16 @@
 import Foundation
 
+/// Result refreshes must not restart music or override a manual play/stop.
+struct ReviewAutoplay {
+    private(set) var consumedAttempt: UUID?
+    mutating func consume(attempt: UUID, ready: Bool, fromHistory: Bool, active: Bool) -> Bool {
+        guard ready, !fromHistory, active, consumedAttempt != attempt else { return false }
+        consumedAttempt = attempt
+        return true
+    }
+    mutating func suppress(attempt: UUID?) { consumedAttempt = attempt }
+}
+
 // Coordinates accompany the actual engraved image, including natural-width exceptions.
 struct PracticeReviewGeometry: Codable, Equatable {
     var logicalWidth: Int

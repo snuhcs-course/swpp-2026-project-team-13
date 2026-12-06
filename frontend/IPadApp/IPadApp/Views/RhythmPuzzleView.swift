@@ -21,7 +21,7 @@ struct RhythmPuzzleView: View {
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment:.topLeading) {
-                ScrollView {
+                Group {
                     VStack(alignment:.leading,spacing:18) {
                         HStack {
                             Text("Rhythm puzzle").font(.title2.bold())
@@ -37,18 +37,13 @@ struct RhythmPuzzleView: View {
                         if game.page == .setup { if let stage { stageStart(stage) } else if daily != nil { Color.clear.frame(height:1) } else { setup } }
                         else if game.page == .summary { summary }
                         else if let round = game.round, let draft = game.draft {
-                            // The board sits in the middle of the space under the title, so a 4:3
-                            // 12.9/13-inch screen does not leave its lower third empty.
-                            Spacer(minLength:0)
                             play(round,draft:draft,compact:geometry.size.width < 950,width:min(1100,geometry.size.width)-76)
-                            Spacer(minLength:0)
+                                .frame(maxHeight:.infinity,alignment:.top)
                         }
                         if game.storageFailed { Button("기기 저장 재시도") { game.retryStorage() }.buttonStyle(PrimaryButton()) }
                     }.padding(24).frame(maxWidth:1100).frame(maxWidth:.infinity)
                         .frame(minHeight:geometry.size.height,alignment:.top)
                 }
-                // Scrolls only when a small screen or large text cannot fit the board and its buttons.
-                .scrollBounceBehavior(.basedOnSize)
                 if let id = dragId, let tile = game.tiles[id], let round = game.round {
                     RhythmTileFace(tile:tile,pulse:round.pulse,unitWidth:100*min(1.2,(min(1100,geometry.size.width)-76)/CGFloat(100*(round.totalDuration/round.pulse).value+112))).frame(height:100)
                         .shadow(color:.black.opacity(0.18),radius:14,y:10)
@@ -62,6 +57,7 @@ struct RhythmPuzzleView: View {
         .overlay { if game.contentLoading { ProgressView("문제를 준비하고 있어요").padding(24).background(.regularMaterial,in:RoundedRectangle(cornerRadius:18)) } }
         .task {
             game.requireManualStart(); stage?.activity(false)
+            game.telemetrySource = daily != nil ? "daily" : "stairs"
             await game.prepareContent()
             if daily != nil { await game.prepareDailyPool() }
             guard !Task.isCancelled else { return }
@@ -146,33 +142,7 @@ struct RhythmPuzzleView: View {
             }
         }.padding(.vertical,32)
     }
-    private func play(_ round: RhythmRound, draft: RhythmDraft, compact: Bool, width: CGFloat) -> some View {
-        VStack(alignment:.leading,spacing:14) {
-            if let stage { DrillSetProgress(results:stage.results,index:stage.index) }
-            else { HStack(spacing:7) {
-                ForEach(draft.setIds.indices,id:\.self) { i in Capsule().fill(i < draft.index || (i == draft.index && draft.finished) ? SolfegeTheme.violet : SolfegeTheme.violet.opacity(0.13)).frame(height:6) }
-                Text("\(draft.index+1)/\(draft.setIds.count)").font(.caption.monospacedDigit()).padding(.leading,8)
-            } }
-            HStack(alignment:.center) {
-                Text("\(round.meter.numerator)/\(round.meter.denominator)").font(.system(size:34,weight:.bold,design:.rounded))
-                Text(round.tempoLabel).font(.subheadline).foregroundStyle(.secondary)
-                Text(game.awaitingStart ? "시작을 눌러주세요" : game.waitingToPlay ? "잠시 후 재생" : game.playing ? "선율 재생 중" : draft.finished ? "결과 확인" : "리듬을 채우세요")
-                    .font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                if game.waitingToPlay { ProgressView().controlSize(.small).accessibilityLabel("1초 후 재생") }
-                Text("\(round.difficulty.score)/100").font(.caption.monospacedDigit()).foregroundStyle(.secondary).accessibilityLabel("리듬 난도 \(round.difficulty.score), 실험값")
-            }
-            RhythmPuzzleBoardView(game:game,round:round,compact:compact)
-                .padding(.horizontal,14).background(.white,in:RoundedRectangle(cornerRadius:18))
-            Text(game.message.isEmpty ? game.feedback : game.message).font(.subheadline)
-                .foregroundStyle(draft.finished && draft.record.outcome == "correct" ? SolfegeTheme.green : SolfegeTheme.ink)
-                .frame(maxWidth:.infinity,minHeight:28,alignment:.leading)
-            if draft.finished && ["revealed","skipped"].contains(draft.record.outcome) {
-                VStack(spacing:4) {
-                    HStack { Text("정답").foregroundStyle(SolfegeTheme.green); Spacer(); Button { game.listen(reason:"reference",includeCountIn:false) } label: { Image(systemName:"speaker.wave.2") }.disabled(game.playing || game.waitingToPlay).accessibilityLabel("원본 선율 듣기") }
-                    RhythmReferenceView(round:round,tiles:game.tiles,compact:compact)
-                }.padding(12).background(.white,in:RoundedRectangle(cornerRadius:14))
-            }
+    private func choices(_ round: RhythmRound, draft: RhythmDraft, width: CGFloat) -> some View {
             RhythmChoiceFlow {
                 ForEach(draft.record.visibleChoiceOrder ?? draft.record.choiceOrder,id:\.self) { id in
                     if let tile = game.tiles[id] {
@@ -198,6 +168,45 @@ struct RhythmPuzzleView: View {
                     }
                 }
             }.allowsHitTesting(game.canEdit).opacity(draft.finished ? 0.5 : 1)
+    }
+    private func play(_ round: RhythmRound, draft: RhythmDraft, compact: Bool, width: CGFloat) -> some View {
+        VStack(alignment:.leading,spacing:14) {
+            if let stage { DrillSetProgress(results:stage.results,index:stage.index) }
+            else { HStack(spacing:7) {
+                ForEach(draft.setIds.indices,id:\.self) { i in Capsule().fill(i < draft.index || (i == draft.index && draft.finished) ? SolfegeTheme.violet : SolfegeTheme.violet.opacity(0.13)).frame(height:6) }
+                Text("\(draft.index+1)/\(draft.setIds.count)").font(.caption.monospacedDigit()).padding(.leading,8)
+            } }
+            HStack(alignment:.center) {
+                Text("\(round.meter.numerator)/\(round.meter.denominator)").font(.system(size:34,weight:.bold,design:.rounded))
+                HStack(spacing:5) {
+                    TempoNoteGlyph(beatUnit:round.beatUnit,height:24,color:SolfegeTheme.muted)
+                    Text("= \(round.displayBpm)").font(.subheadline.monospacedDigit())
+                }.foregroundStyle(SolfegeTheme.muted)
+                Text(game.awaitingStart ? "시작을 눌러주세요" : game.waitingToPlay ? "잠시 후 재생" : game.playing ? "선율 재생 중" : draft.finished ? "결과 확인" : "리듬을 채우세요")
+                    .font(.caption).foregroundStyle(.secondary)
+                Spacer()
+                if draft.finished && ["revealed","skipped"].contains(draft.record.outcome) {
+                    Button { game.listen(reason:"reference",includeCountIn:false) } label: {
+                        Image(systemName:"speaker.wave.2").frame(width:32,height:32)
+                    }.buttonStyle(.plain).disabled(game.playing || game.waitingToPlay)
+                        .accessibilityLabel("원본 선율 듣기")
+                }
+                if game.waitingToPlay { ProgressView().controlSize(.small).accessibilityLabel("1초 후 재생") }
+                Text("\(round.difficulty.score)/100").font(.caption.monospacedDigit()).foregroundStyle(.secondary).accessibilityLabel("리듬 난도 \(round.difficulty.score), 실험값")
+            }
+            Group {
+                if draft.finished && ["revealed","skipped"].contains(draft.record.outcome) {
+                    RhythmReferenceView(round:round,tiles:game.tiles,compact:compact)
+                } else { RhythmPuzzleBoardView(game:game,round:round,compact:compact) }
+            }.frame(height:140)
+                .padding(.horizontal,14).background(.white,in:RoundedRectangle(cornerRadius:18))
+            Text(game.message.isEmpty ? game.feedback : game.message).font(.subheadline)
+                .foregroundStyle(draft.finished && draft.record.outcome == "correct" ? SolfegeTheme.green : SolfegeTheme.ink)
+                .frame(maxWidth:.infinity,minHeight:28,alignment:.leading)
+            ViewThatFits(in:.vertical) {
+                choices(round,draft:draft,width:width).fixedSize(horizontal:false,vertical:true)
+                ScrollView { choices(round,draft:draft,width:width) }.scrollBounceBehavior(.basedOnSize)
+            }.frame(maxWidth:.infinity,maxHeight:.infinity,alignment:.top)
                 .popover(isPresented: $showingSpecialHint) {
                     VStack(alignment: .leading, spacing: 16) {
                         Text("조각의 길이를 확인해보세요").font(.headline)
@@ -221,7 +230,7 @@ struct RhythmPuzzleView: View {
                     Button {
                         if let stage, !stage.revealAcknowledged { game.pause(); confirmingReveal=true }
                         else { game.revealAndSkip() }
-                    } label: { Image(systemName:"eye").frame(width:32,height:32) }
+                    } label: { ScoreRevealIcon().frame(width:32,height:32) }
                         .buttonStyle(.bordered).tint(.orange).disabled(!game.canEdit).accessibilityLabel("정답 보고 넘기기").help("정답 보고 넘기기")
                 }
                 Spacer()

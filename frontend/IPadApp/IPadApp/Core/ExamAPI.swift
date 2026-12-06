@@ -36,6 +36,10 @@ import FoundationNetworking
     func saveFeedbackRating(_ id: UUID, request: FeedbackRatingWrite) async throws -> FeedbackRatingState
     func retryGrading(_ id: UUID, key: UUID) async throws -> Grading
     func submitPractice(_ id: UUID, answerId: UUID, key: UUID) async throws -> PracticeAssessment
+    // With the attempt's behaviour summary (docs/TELEMETRY-DESIGN.md 4.2).
+    func submit(_ id: UUID, answerId: UUID, key: UUID, clientStats: ClientStats?) async throws -> Grading
+    func submitPractice(_ id: UUID, answerId: UUID, key: UUID, clientStats: ClientStats?) async throws -> PracticeAssessment
+    func saveMinigamePlay(_ body: Data, key: UUID) async throws
     func practiceAssessment(_ id: UUID) async throws -> PracticeAssessment
     func saveSelfAssessment(_ id: UUID, request: SelfAssessmentWrite, key: UUID) async throws -> PracticeAssessment
     func asset(_ url: URL, authenticated: Bool, limit: Int) async throws -> Data
@@ -89,6 +93,10 @@ extension ExamAPI {
     func finishLevelTest() async throws -> LevelTestState { throw SolfegeError.unsupported("이 연결은 레벨 테스트를 지원하지 않습니다.") }
     func skipLevelTest() async throws -> LevelTestState { throw SolfegeError.unsupported("이 연결은 레벨 테스트를 지원하지 않습니다.") }
     func submitPractice(_ id: UUID, answerId: UUID, key: UUID) async throws -> PracticeAssessment { throw SolfegeError.unsupported("자기채점을 지원하지 않는 연결입니다.") }
+    // Connections without telemetry support submit exactly as before.
+    func submit(_ id: UUID, answerId: UUID, key: UUID, clientStats: ClientStats?) async throws -> Grading { try await submit(id, answerId: answerId, key: key) }
+    func submitPractice(_ id: UUID, answerId: UUID, key: UUID, clientStats: ClientStats?) async throws -> PracticeAssessment { try await submitPractice(id, answerId: answerId, key: key) }
+    func saveMinigamePlay(_ body: Data, key: UUID) async throws { throw SolfegeError.unsupported("이 연결은 게임 기록 업로드를 지원하지 않습니다.") }
     func practiceAssessment(_ id: UUID) async throws -> PracticeAssessment { throw SolfegeError.unsupported("자기채점을 지원하지 않는 연결입니다.") }
     func saveSelfAssessment(_ id: UUID, request: SelfAssessmentWrite, key: UUID) async throws -> PracticeAssessment { throw SolfegeError.unsupported("자기채점을 지원하지 않는 연결입니다.") }
     func classicalQuestions(page: Int) async throws -> QuestionPage {
@@ -156,13 +164,15 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
         return r
     }
     func execute(_ request: URLRequest, limit: Int, retry retryEnabled: Bool = true, expectsNoContent: Bool = false) async throws -> Data {
+        var recoveredSession: URLSession?
+        defer { recoveredSession?.finishTasksAndInvalidate() }
         for trial in 0..<3 {
             do {
                 guard isCurrent() else { throw CancellationError() }
                 // One timing per attempt, whether it ends in a response, an error or cancellation.
                 let finish = HTTPInstrumentation.begin?(request); var statusCode: Int?; var received = 0
                 defer { finish?(statusCode, received) }
-                let (bytes, rawResponse) = try await session.bytes(for: request, delegate: redirectDelegate)
+                let (bytes, rawResponse) = try await (recoveredSession ?? session).bytes(for: request, delegate: redirectDelegate)
                 guard let response = rawResponse as? HTTPURLResponse else { throw SolfegeError.transport("잘못된 HTTP 응답입니다.") }
                 statusCode = response.statusCode
                 guard isCurrent() else { throw CancellationError() }
@@ -170,11 +180,7 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
                 let success = (200...299).contains(response.statusCode)
                 let cap = success ? limit : 256 * 1024
                 guard response.expectedContentLength <= cap else { throw SolfegeError.transport("서버 파일이 허용 용량을 초과했습니다.") }
-                var data = Data(); data.reserveCapacity(min(cap, 64 * 1024))
-                for try await byte in bytes {
-                    guard data.count < cap else { throw SolfegeError.transport("서버 파일이 허용 용량을 초과했습니다.") }
-                    data.append(byte)
-                }
+                let data = try await Self.collect(bytes, cap: cap)
                 received = data.count
                 guard isCurrent() else { throw CancellationError() }
                 if success {
@@ -196,10 +202,27 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
                 NetworkDiagnostics.record(error,request:request,trial:trial)
                 let retry = Self.retryPolicy(error, trial: trial)
                 guard retryEnabled, trial < 2, let delay = retry else { throw error }
+                if let error = error as? URLError, error.code == .secureConnectionFailed {
+                    // A fresh session repeats normal TLS trust
+                    // validation. Preserve the exact body and Idempotency-Key.
+                    guard ["GET","HEAD"].contains(request.httpMethod ?? "GET") ||
+                            request.value(forHTTPHeaderField:"Idempotency-Key") != nil else { throw error }
+                    recoveredSession = URLSession(configuration:session.configuration)
+                }
                 try await Task.sleep(for: .seconds(delay))
             }
         }
         throw SolfegeError.transport("연결을 다시 확인해 주세요.")
+    }
+    // Off the main actor: read there, every byte hops executors twice, so a 27 KB page took about 200 ms.
+    // The cap still stops an oversized body as it arrives, not after it is all in memory.
+    nonisolated private static func collect(_ bytes: URLSession.AsyncBytes, cap: Int) async throws -> Data {
+        var data = Data(); data.reserveCapacity(min(cap, 64 * 1024))
+        for try await byte in bytes {
+            guard data.count < cap else { throw SolfegeError.transport("서버 파일이 허용 용량을 초과했습니다.") }
+            data.append(byte)
+        }
+        return data
     }
     static func retryDelay(_ header: String?, now: Date) -> TimeInterval? {
         guard let header else { return nil }
@@ -214,6 +237,8 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
             return max(backoff, max(header ?? 0, Double(e?.error.retryAfterMs ?? 0) / 1000))
         }
         if let urlError = error as? URLError, [.timedOut, .networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed].contains(urlError.code) { return backoff }
+        if let urlError = error as? URLError, urlError.code == .secureConnectionFailed, trial == 0,
+           !NetworkDiagnostics.containsCertificateError(error) { return 0.35 }
         return nil
     }
     func json<T: Decodable>(_ path: String, method: String = "GET", body: Data? = nil, key: UUID? = nil) async throws -> T {
@@ -296,15 +321,18 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
     func deleteAccount() async throws {
         _ = try await execute(request(endpoint("me/"), method: "DELETE"), limit: 256 * 1024, retry: false, expectsNoContent: true)
     }
+    // The whole Practice library is fetched page by page after sign-in, so it uses the
+    // contract's largest page: 8 requests for 1,550 questions instead of 31.
+    static let practicePageSize = 200
     func questions(page: Int) async throws -> QuestionPage {
-        try await questionPage(page:page)
+        try await questionPage(page:page,size:Self.practicePageSize)
     }
     func classicalQuestions(page: Int) async throws -> QuestionPage {
-        try await questionPage(page:page,collection:"classical")
+        try await questionPage(page:page,size:50,collection:"classical")
     }
-    private func questionPage(page: Int, collection: String? = nil) async throws -> QuestionPage {
+    private func questionPage(page: Int, size: Int, collection: String? = nil) async throws -> QuestionPage {
         var components = URLComponents(url: endpoint("questions/"), resolvingAgainstBaseURL: false)!
-        var queryItems = [URLQueryItem(name: "page", value: String(page)), URLQueryItem(name: "page_size", value: "50")]
+        var queryItems = [URLQueryItem(name: "page", value: String(page)), URLQueryItem(name: "page_size", value: String(size))]
         if let collection { queryItems.append(URLQueryItem(name: "collection", value: collection)) }
         components.queryItems = queryItems
         let data = try await execute(request(components.url!), limit: 2 * 1024 * 1024)
@@ -347,16 +375,32 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
         return try ContractJSON.decoder().decode(Answer.self, from: await execute(request, limit: 256 * 1024))
     }
     func answerImage(_ answer: Answer) async throws -> Data { try await asset(answer.imageUrl, authenticated: true, limit: 10 * 1024 * 1024) }
-    func submit(_ id: UUID, answerId: UUID, key: UUID) async throws -> Grading {
-        try await json("attempts/\(id.uuidString.lowercased())/submit/", method: "POST", body: JSONSerialization.data(withJSONObject: ["answer_id": answerId.uuidString.lowercased()]), key: key)
+    func submit(_ id: UUID, answerId: UUID, key: UUID) async throws -> Grading { try await submit(id, answerId: answerId, key: key, clientStats: nil) }
+    func submit(_ id: UUID, answerId: UUID, key: UUID, clientStats: ClientStats?) async throws -> Grading {
+        try await submitting(id, answerId: answerId, key: key, clientStats: clientStats)
+    }
+    /// The summary never decides whether an answer is submitted: a server that rejects it
+    /// (older version, out-of-range values) gets the same submission again without it. The
+    /// server's idempotency fingerprint covers only answer_id, so the retry reuses the key.
+    private func submitting<T: Decodable>(_ id: UUID, answerId: UUID, key: UUID, clientStats: ClientStats?) async throws -> T {
+        let path = "attempts/\(id.uuidString.lowercased())/submit/"
+        var body: [String: Any] = ["answer_id": answerId.uuidString.lowercased()]
+        if let clientStats {
+            let stats = try JSONSerialization.jsonObject(with: ContractJSON.encoder().encode(clientStats.bounded))
+            body["client_stats"] = stats
+            do { return try await json(path, method: "POST", body: JSONSerialization.data(withJSONObject: body), key: key) }
+            catch let error as SolfegeError where error.code == "VALIDATION_ERROR" { body["client_stats"] = nil }
+        }
+        return try await json(path, method: "POST", body: JSONSerialization.data(withJSONObject: body), key: key)
     }
     func result(_ id: UUID) async throws -> Grading { try await json("attempts/\(id.uuidString.lowercased())/result/") }
     func saveFeedbackRating(_ id: UUID, request: FeedbackRatingWrite) async throws -> FeedbackRatingState {
         try await json("attempts/\(id.uuidString.lowercased())/feedback-rating/", method:"PUT", body:ContractJSON.encoder().encode(request))
     }
     func retryGrading(_ id: UUID, key: UUID) async throws -> Grading { try await json("attempts/\(id.uuidString.lowercased())/grading-retries/", method: "POST", key: key) }
-    func submitPractice(_ id: UUID, answerId: UUID, key: UUID) async throws -> PracticeAssessment {
-        try await json("attempts/\(id.uuidString.lowercased())/submit/",method:"POST",body:JSONSerialization.data(withJSONObject:["answer_id":answerId.uuidString.lowercased()]),key:key)
+    func submitPractice(_ id: UUID, answerId: UUID, key: UUID) async throws -> PracticeAssessment { try await submitPractice(id, answerId: answerId, key: key, clientStats: nil) }
+    func submitPractice(_ id: UUID, answerId: UUID, key: UUID, clientStats: ClientStats?) async throws -> PracticeAssessment {
+        try await submitting(id, answerId: answerId, key: key, clientStats: clientStats)
     }
     func practiceAssessment(_ id: UUID) async throws -> PracticeAssessment { try await json("attempts/\(id.uuidString.lowercased())/result/") }
     func saveSelfAssessment(_ id: UUID, request: SelfAssessmentWrite, key: UUID) async throws -> PracticeAssessment {
@@ -364,6 +408,9 @@ final class NoRedirectDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sen
     }
     func saveRhythmPlay(_ record: RhythmPlayRecord) async throws -> RhythmReceipt {
         try await json("drills/rhythm/plays/", method:"POST", body:ContractJSON.encoder().encode(record), key:record.clientPlayId)
+    }
+    func saveMinigamePlay(_ body: Data, key: UUID) async throws {
+        let _: MinigamePlayReceipt = try await json("drills/plays/", method:"POST", body:body, key:key)
     }
     func contentManifest() async throws -> ContentManifest {
         let value: ContentManifest = try await json("content/manifest/")

@@ -35,6 +35,7 @@ extension AppModel {
         loadDailyStreak()
         guard let key = daily.streakKey, daily.streak.record(day) else { return }
         if let data = try? JSONEncoder().encode(daily.streak) { UserDefaults.standard.set(data, forKey: key) }
+        Telemetry.log(.dailySetComplete, ["streak": daily.streak.current(today: day)])
     }
     // Account deletion removes this profile's Daily Training set and streak along with its other records.
     func removeDailyStorage() {
@@ -85,6 +86,12 @@ extension AppModel {
         saveDaily(current)
     }
     private func saveDaily(_ plan: DailyPlan) {
+        // Practice items are marked done here too, so compare against the stored set of the same day.
+        if let before = daily.plan, before.day == plan.day {
+            for (index, item) in plan.items.enumerated() where item.completed && before.items[safe: index]?.completed == false {
+                Telemetry.log(.dailyItemComplete, ["kind": item.kind.rawValue, "position": index + 1])
+            }
+        }
         if daily.plan != plan { daily.plan = plan }
         if let key = dailyStorageKey, let data = try? JSONEncoder().encode(plan) { UserDefaults.standard.set(data, forKey: key) }
         // A day counts toward the streak once every item of its set is done.

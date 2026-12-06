@@ -17,8 +17,7 @@ struct ExamResultView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @StateObject private var audio = PracticeReviewPlayback()
     @State private var playbackTask: Task<Void,Never>?
-    @State private var selectedAnnotation: String?
-    @State private var showingFeedback = false
+    @State private var autoplay = ReviewAutoplay()
     @State private var replayControlFrames: [CGRect] = []
 
     private var grading: Grading? { model.session?.grading }
@@ -27,7 +26,9 @@ struct ExamResultView: View {
         if model.demo, let local = PracticeReferenceAssets.reference(for:q) { return (local.image,local.geometry) }
         return model.correctScoreImage.map { ($0,q.correctScore?.geometry) }
     }
-    private var selectedMeasure: Int? { grading?.annotations.first { $0.id == selectedAnnotation }?.measure }
+    private var readyForPlayback: Bool {
+        model.mainScore != nil && (reference != nil || model.session?.attempt.question.correctScore == nil)
+    }
     private var marks: [ReferenceAnnotation] { (grading?.referenceAnnotations ?? []).filter(\.isValid) }
     private var coachingText: String {
         if let coach = grading?.feedback?.coach {
@@ -43,10 +44,10 @@ struct ExamResultView: View {
                 if proxy.size.width >= 840 && !dynamicTypeSize.isAccessibilitySize {
                     HStack(alignment:.top,spacing:24) {
                         comparison.frame(maxWidth:.infinity,maxHeight:.infinity)
-                        resultCard.frame(width:min(320,proxy.size.width*0.28))
+                        resultCard(scrolling:true).frame(width:min(320,proxy.size.width*0.28))
                     }.frame(maxHeight:.infinity)
                 } else {
-                    ScrollView { VStack(spacing:20) { comparison.frame(height:460); resultCard } }
+                    ScrollView { VStack(spacing:20) { comparison.frame(height:460); resultCard(scrolling:false) } }
                 }
             }.padding(24)
         }
@@ -63,12 +64,18 @@ struct ExamResultView: View {
         .simultaneousGesture(SpatialTapGesture(coordinateSpace:.named("exam-review-surface")).onEnded { event in
             // Replay controls perform their own play/stop action. A parent tap
             // must not cancel the clip that a reference measure just started.
-            guard audio.isPlaying || playbackTask != nil,
-                  !replayControlFrames.contains(where:{ $0.contains(event.location) }) else { return }
+            guard !replayControlFrames.contains(where:{ $0.contains(event.location) }) else { return }
             stop()
         })
         .task(id:model.pollGeneration) { await model.poll() }
-        .onChange(of:model.session?.id) { _,_ in stop(release:true); selectedAnnotation = nil }
+        .task(id:"\(model.session?.id.uuidString ?? "")-\(readyForPlayback)-\(scenePhase == .active)") {
+            guard let id = model.session?.id, readyForPlayback, !model.resultFromHistory, scenePhase == .active else { return }
+            do { try await Task.sleep(for:.milliseconds(700)); try Task.checkCancellation() } catch { return }
+            guard model.screen == .result, model.session?.id == id,
+                  autoplay.consume(attempt:id,ready:readyForPlayback,fromHistory:model.resultFromHistory,active:scenePhase == .active) else { return }
+            play(automatically:true)
+        }
+        .onChange(of:model.session?.id) { _,_ in stop(release:true,manual:false) }
         .onChange(of:scenePhase) { _,phase in if phase != .active { stop(release:true) } }
         .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification).receive(on:RunLoop.main)) { _ in stop(release:true) }
         .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.mediaServicesWereResetNotification).receive(on:RunLoop.main)) { _ in stop(release:true) }
@@ -82,7 +89,8 @@ struct ExamResultView: View {
     }
     private var header: some View {
         ZStack {
-            Text("시험 결과").font(.system(size:22,weight:.bold)).foregroundStyle(SolfegeTheme.ink)
+            Text("시험 결과").font(.system(size:22,weight:.bold)).foregroundStyle(SolfegeTheme.ink).lineLimit(1)
+                .padding(.horizontal,BackNavigationMetrics.titleInset)
             HStack {
                 BackNavigationButton(title:model.resultFromHistory ? "연습 기록" : "홈",identifier:"result-leave") { stop(release:true); model.navigate(model.resultLibraryScreen) }
                 Spacer()
@@ -115,7 +123,7 @@ struct ExamResultView: View {
     @ViewBuilder private var referenceScore: some View {
         if let (image,geometry) = reference {
             if let geometry, geometry.isValid {
-                ExamScoreImage(image:image,geometry:geometry,marks:marks,selectedMeasure:audio.measure,selectedAnnotation:$selectedAnnotation,onMeasureTap:{ play(measure:$0) },onAnnotationTap:{ stop() })
+                ExamScoreImage(image:image,geometry:geometry,marks:marks,selectedMeasure:audio.measure,onMeasureTap:{ play(measure:$0) })
             } else { Image(uiImage:image).resizable().scaledToFit() }
         } else if model.session?.attempt.question.correctScore == nil, let score = model.mainScore {
             ScoreView(score:score)
@@ -124,7 +132,7 @@ struct ExamResultView: View {
     @ViewBuilder private var submittedScore: some View {
         if let image = model.submittedImage, let sheet = model.session?.attempt.question.sheetLayout {
             // Preserve the student's original handwriting; only crop the whitespace.
-            ExamScoreImage(image:image,geometry:PracticeReviewGeometry(sheet:sheet),marks:[],selectedMeasure:selectedMeasure,selectedAnnotation:$selectedAnnotation,onMeasureTap:nil,onAnnotationTap:{ stop() })
+            ExamScoreImage(image:image,geometry:PracticeReviewGeometry(sheet:sheet),marks:[],selectedMeasure:nil,onMeasureTap:nil)
         } else { loadingScore(nil) }
     }
     private func loadingScore(_ message: String?) -> some View {
@@ -133,7 +141,7 @@ struct ExamResultView: View {
             else { ProgressView() }
         }.frame(maxWidth:.infinity,maxHeight:.infinity)
     }
-    private var resultCard: some View {
+    private func resultCard(scrolling: Bool) -> some View {
         VStack(alignment:.leading,spacing:22) {
             if let grading {
                 switch grading.status {
@@ -157,16 +165,22 @@ struct ExamResultView: View {
                     VStack(alignment:.leading,spacing:10) {
                         Text("AI 피드백").font(.caption.weight(.semibold)).foregroundStyle(SolfegeTheme.violet)
                         if !coachingText.isEmpty {
-                            Button { showingFeedback = true } label: {
-                                Text(coachingText).font(.system(size:16)).lineSpacing(5).lineLimit(3)
-                                    .multilineTextAlignment(.leading).frame(maxWidth:.infinity,alignment:.leading)
-                            }.buttonStyle(.plain).accessibilityLabel(coachingText)
-                                .popover(isPresented:$showingFeedback) { Text(coachingText).font(.body).padding(20).frame(maxWidth:340).presentationCompactAdaptation(.popover) }
+                            if scrolling {
+                                ScrollView {
+                                    feedbackText
+                                }.scrollBounceBehavior(.basedOnSize)
+                                    .frame(maxWidth:.infinity,maxHeight:.infinity)
+                            } else { feedbackText }
                         }
                         FeedbackRatingButton(model:model,grading:grading)
                     }
+                case "queued" where grading.stage == "paused":
+                    // The server's AI grading kill switch is off; the answer is saved and waits in the queue.
+                    Text("AI 채점을 잠시 멈췄어요").font(.headline)
+                    Text("답안은 안전하게 저장되어 있어요. 채점이 다시 열리면 이어서 채점해요.").font(.subheadline).foregroundStyle(SolfegeTheme.muted)
                 case "queued", "processing":
                     Text(grading.stage == "feedback" ? "피드백을 정리하고 있어요" : "답안을 살펴보고 있어요").font(.headline)
+                    Text("채점에는 약 1분이 걸려요.").font(.subheadline).foregroundStyle(SolfegeTheme.muted)
                     Text("채점이 끝나면 새 레이팅에 맞춰 문제를 추천해요.").font(.subheadline).foregroundStyle(SolfegeTheme.muted)
                 case "failed":
                     Text("채점을 완료하지 못했어요").font(.headline)
@@ -180,8 +194,16 @@ struct ExamResultView: View {
             }
             if !model.resultFromHistory { nextAction.padding(.top,12) }
         }.padding(24).foregroundStyle(SolfegeTheme.ink)
+            .frame(maxHeight:scrolling ? .infinity : nil,alignment:.top)
             .frame(maxWidth:.infinity,alignment:.leading)
             .background(SolfegeTheme.soft,in:RoundedRectangle(cornerRadius:18))
+    }
+    private var feedbackText: some View {
+        Text(coachingText).font(.system(size:16)).lineSpacing(5)
+            .fixedSize(horizontal:false,vertical:true).textSelection(.enabled)
+            .multilineTextAlignment(.leading).frame(maxWidth:.infinity,alignment:.leading)
+            .accessibilityIdentifier("exam-coaching-full-text")
+            .onAppear { model.noteResultFeedbackOpened() }
     }
     @ViewBuilder private var nextAction: some View {
         if grading?.canRetry == true {
@@ -206,8 +228,10 @@ struct ExamResultView: View {
                 .accessibilityIdentifier("next-exam")
         }
     }
-    private func play(measure: Int? = nil) {
+    private func play(measure: Int? = nil, automatically: Bool = false) {
+        if !automatically { autoplay.suppress(attempt:model.session?.id) }
         guard let score = model.mainScore, let attempt = model.session?.attempt, scenePhase == .active else { return }
+        if !automatically { model.noteResultReplay() }
         let range = measure.map { PracticeReviewRange(from:$0,through:$0) } ?? .full
         let voice = model.selectedVoice
         playbackTask?.cancel()
@@ -219,7 +243,8 @@ struct ExamResultView: View {
             catch { audio.shutdown(); model.error = error.localizedDescription }
         }
     }
-    private func stop(release: Bool = false) {
+    private func stop(release: Bool = false, manual: Bool = true) {
+        if manual { autoplay.suppress(attempt:model.session?.id) }
         playbackTask?.cancel(); playbackTask = nil
         if release { audio.shutdown() } else { audio.stop() }
     }
@@ -240,9 +265,7 @@ private struct ExamScoreImage: View {
     let geometry: PracticeReviewGeometry
     let marks: [ReferenceAnnotation]
     let selectedMeasure: Int?
-    @Binding var selectedAnnotation: String?
     let onMeasureTap: ((Int) -> Void)?
-    let onAnnotationTap: () -> Void
 
     var body: some View {
         GeometryReader { proxy in
@@ -292,23 +315,6 @@ private struct ExamScoreImage: View {
                     }
                 }
             }.allowsHitTesting(false)
-            let target = mark.marksNotes ? (targetBox(mark,crop:crop) ?? box) : box
-            Button { onAnnotationTap(); selectedAnnotation = mark.id; if !mark.marksNotes { onMeasureTap?(mark.measure) } } label: { Color.clear.contentShape(Rectangle()) }
-                .buttonStyle(.plain)
-                .frame(width:max(24,CGFloat(target.width)*size.width),height:max(28,CGFloat(target.height)*size.height))
-                .position(x:CGFloat(target.x+target.width/2)*size.width,y:CGFloat(target.y+target.height/2)*size.height)
-                .accessibilityLabel(mark.message).accessibilityIdentifier("exam-error-\(mark.id)")
-                .popover(isPresented:Binding(get:{selectedAnnotation == mark.id},set:{ if !$0 { selectedAnnotation = nil } })) {
-                    Text(mark.message).font(.body).padding(20).frame(maxWidth:320).presentationCompactAdaptation(.popover)
-                }
         }
-    }
-    private func targetBox(_ mark: ReferenceAnnotation,crop: AnswerSystemCrop) -> BBox? {
-        guard let first = mark.glyphs.first else { return nil }
-        let x = mark.glyphs.map(\.bbox.x).min() ?? first.bbox.x
-        let y = mark.glyphs.map(\.bbox.y).min() ?? first.bbox.y
-        let right = mark.glyphs.map { $0.bbox.x+$0.bbox.width }.max() ?? x
-        let bottom = mark.glyphs.map { $0.bbox.y+$0.bbox.height }.max() ?? y
-        return crop.project(BBox(x:x,y:y,width:right-x,height:bottom-y))
     }
 }

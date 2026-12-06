@@ -74,7 +74,7 @@ import SwiftUI
         try await memory.prepareStage(memorySet.questions)
         try await rhythm.prepareStage(rhythmSet.questions)
         XCTAssertNil(memory.error); XCTAssertNil(rhythm.error)
-        XCTAssertEqual(rhythm.catalog?.version,"rhythm-puzzle-installed-v1")
+        XCTAssertEqual(rhythm.catalog?.version,"rhythm-puzzle-installed-v2")
         XCTAssertEqual(requests,0,"The fixed course, notation and source XML must all be installed")
     }
 

@@ -114,7 +114,7 @@ struct PracticeResultView: View {
                 if model.practiceReviewNeedsExitConfirmation { stopListening(); selectedMeasure = nil; confirmingExit = true }
                 else { stopListening(release:true); selectedMeasure = nil; model.leavePracticeReview() }
             }.disabled(model.busy)
-                .frame(width:154,alignment:.leading)
+                .frame(minWidth:154,alignment:.leading)
                 .alert("자기채점을 그만둘까요?",isPresented:$confirmingExit) {
                     Button("계속 채점하기",role:.cancel) {}
                     Button("나가기",role:.destructive) { stopListening(release:true); model.leavePracticeReview() }
@@ -241,6 +241,7 @@ struct PracticeResultView: View {
         }.padding(28).presentationDetents([.medium])
     }
     private func play(measure: Int? = nil) {
+        model.noteResultReplay()
         guard let score = model.mainScore, let attempt = model.session?.attempt else { return }
         let range = measure.map { PracticeReviewRange(from:$0,through:$0) } ?? .full
         let voice = model.selectedVoice

@@ -6,7 +6,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 from .auth_views import json_body
 from .errors import ContractError
-from .models import AccountConsent, UserProfile, RhythmPlay, IdempotencyRecord
+from .models import AccountConsent, Attempt, IdempotencyRecord, MinigamePlay, RhythmPlay, UserProfile
 from .presentation import timestamp
 
 BASE = 'https://team13.swpp-2026-a.snu.ac.kr/legal/'
@@ -90,6 +90,10 @@ def save_choices(user, choices):
         if choices.get('telemetry', {}).get('accepted') is False:
             RhythmPlay.objects.filter(user=user).delete()
             IdempotencyRecord.objects.filter(user=user,path='/api/v1/drills/rhythm/plays/').delete()
+            # The other analytics data: Memory run/Echo Dragon plays and per-answer behaviour counts.
+            MinigamePlay.objects.filter(user=user).delete()
+            IdempotencyRecord.objects.filter(user=user,path='/api/v1/drills/plays/').delete()
+            Attempt.objects.filter(user=user).exclude(client_stats={}).update(client_stats={})
     return state(user)
 
 

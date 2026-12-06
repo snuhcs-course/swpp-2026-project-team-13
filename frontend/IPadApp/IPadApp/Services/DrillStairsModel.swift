@@ -92,6 +92,8 @@ struct DrillStageContext {
     }
     func clear(_ number: Int) {
         guard progress.clear(number), readable, let store else { return }
+        // First clear only: progress up the stairs, not replays of a cleared stage.
+        Telemetry.log(.drillStageClear, ["stage": number, "game": DrillStairs.stages.first { $0.number == number }?.game.rawValue ?? "unknown"])
         do { try store.save(progress) }
         catch { self.error = "계단 진행을 기기에 저장하지 못했어요. \(error.localizedDescription)" }
     }

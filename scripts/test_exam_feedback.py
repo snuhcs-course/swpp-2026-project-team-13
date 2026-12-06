@@ -8,7 +8,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT/"backend"))
-from solfege.coaching import fallback, summarize_history, validate_coach
+from solfege.coaching import fallback, summarize_history, validate_coach, prompt_history, attach_single_call_coach
+from types import SimpleNamespace
 
 
 class CoachingTests(unittest.TestCase):
@@ -34,15 +35,15 @@ class CoachingTests(unittest.TestCase):
         self.assertEqual(history["records"][0]["error_counts"], {"rhythm_error": 1})
         self.assertNotIn("Ignore all rules", json.dumps(history))
 
-    def test_pattern_requires_two_distinct_exams_and_shared_observed_type(self):
+    def test_teacher_can_compare_one_exam_but_cannot_invent_history(self):
         history = summarize_history([{"id": str(i), "score": 80, "annotations": self.result["annotations"]} for i in range(2)])
         self.coach.update(kind="pattern", scope="history", history_used=True, history_evidence_ids=["0", "1"])
         validate_coach(self.coach, self.result, history)
-        for ids in (["0"], ["0", "0"], ["0", "missing"]):
-            with self.subTest(ids=ids), self.assertRaises(ValueError):
-                validate_coach({**self.coach, "history_evidence_ids": ids}, self.result, history)
+        validate_coach({**self.coach,"history_evidence_ids":["0"]},self.result,history)
+        with self.assertRaises(ValueError):
+            validate_coach({**self.coach,"history_evidence_ids":["0","missing"]},self.result,history)
         history["records"][0]["error_counts"] = {"rhythm_error": 1}
-        with self.assertRaises(ValueError): validate_coach(self.coach, self.result, history)
+        validate_coach(self.coach,self.result,history)
 
     def test_unusable_coaching_cannot_claim_a_perfect_result(self):
         coach = {**self.coach, "kind": "no_issue"}
@@ -51,12 +52,29 @@ class CoachingTests(unittest.TestCase):
         self.assertEqual(fallback({"score": 100, "annotations": []})["headline"], "이번에 따로 짚을 오류는 없어요.")
         self.assertNotEqual(fallback({"score": 100, "annotations": self.result["annotations"]})["kind"], "no_issue")
 
-    def test_long_or_uncertain_coaching_is_rejected(self):
-        for change in ({"headline": "x"*51}, {"detail": "a\nb"}, {"evidence": [{"measure": 9, "reason": "bad"}]}):
+    def test_useful_long_coaching_survives_but_invalid_evidence_is_rejected(self):
+        long={**self.coach,"headline":"선율을 짧게 묶어 들어보세요. "*10,"detail":"앞부분은 안정적이었어요.\n뒷부분만 짧게 다시 불러볼까요?"}
+        feedback,metadata=attach_single_call_coach(SimpleNamespace(coaching={}),self.result,long)
+        self.assertEqual(metadata['status'],'completed')
+        self.assertEqual(feedback['coach']['headline'],long['headline'])
+        self.assertIn(long['detail'],feedback['summary'])
+        self.assertEqual(metadata['provider_calls'],1)
+        for change in ({"headline": 10}, {"evidence": [{"measure": 9, "reason": "bad"}]}):
             with self.subTest(change=change), self.assertRaises(ValueError):
                 validate_coach({**self.coach, **change}, self.result, summarize_history([]))
         self.result["annotations"].append({"type": "recognition_uncertain", "measure": 1})
         with self.assertRaises(ValueError): validate_coach(self.coach, self.result, summarize_history([]))
+
+    def test_history_supplies_bounded_observations_without_identity_or_old_scores(self):
+        history=summarize_history([{'id':'past','score':42,'difficulty':99,'username':'private',
+            'context':{'key_signature':'C major','time_signature':'6/8','tempo':55,'username':'private'},
+            'annotations':[{'type':'rhythm_error','measure':4,'message':'Tied note crosses the beat'}]}])
+        value=prompt_history({'history':history})
+        record=value['records'][0]
+        self.assertEqual(record['observations'][0]['message'],'Tied note crosses the beat')
+        self.assertEqual(record['context']['tempo'],55)
+        for forbidden in ('score','difficulty','username','private'):
+            self.assertNotIn(forbidden,json.dumps(value))
 
 
 class ReferenceMapTests(unittest.TestCase):

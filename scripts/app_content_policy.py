@@ -17,7 +17,7 @@ RUNTIME = {
     'melody-classical-piano.sf2', 'melody-piano-bank.json',
     'melody-piano-profile.json', 'melody-piano-license.txt',
     'melody-source-license.txt', 'composer-portraits.json',
-    'memory-glyphs-v1.json', 'rhythm-engraving-v3.json',
+    'memory-glyphs-v1.json', 'notation-meters-v1.json', 'rhythm-engraving-v3.json',
     'me.json', 'attempt-ready.json', 'answer-upload.json',
     'grading-queued.json', 'grading-processing.json', 'grading-completed.json',
     'grading-failed.json', 'grading-needs-review.json',
@@ -28,7 +28,9 @@ RUNTIME = {
 def allowed_files(resources=RESOURCES):
     index = json.loads((resources/'small-demo-index.json').read_text(encoding='utf-8'))
     names = RUNTIME | set(index['required_files']) | {'small-demo-index.json'}
-    pack = resources/'installed-minigames-v1.json'
+    pack = resources/'installed-minigames-v2.json'
+    if not pack.exists():
+        pack = resources/'installed-minigames-v1.json'
     if pack.exists():
         installed = json.loads(pack.read_text(encoding='utf-8'))
         names |= {pack.name} | {entry['file'] for entry in installed['assets'].values()}

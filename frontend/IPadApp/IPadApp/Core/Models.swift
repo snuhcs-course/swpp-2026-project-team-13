@@ -145,6 +145,11 @@ struct CountInPlayback: Codable, Equatable {
     var accentVelocity: Int; var velocity: Int; var profileId: String
     var ticksPerBeat: Int { 480 * 4 / beatUnit }
     var totalTicks: Int { measures * beatsPerMeasure * ticksPerBeat }
+    func events(leadTicks: Int) -> [MusicEvent] {
+        (0..<(measures*beatsPerMeasure)).map {
+            MusicEvent(midi:60,onset:$0*ticksPerBeat+leadTicks,duration:min(40,ticksPerBeat))
+        }
+    }
 }
 struct TempoSetting: Codable, Equatable {
     var policyId: String; var beatUnit: String; var bpm: Int

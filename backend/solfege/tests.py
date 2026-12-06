@@ -323,7 +323,7 @@ class FlowTests(TestCase):
     def test_submission_freezes_notation_rubric_in_job_and_keeps_note_locations(self):
         attempt, _, _ = self.submitted()
         job = claim_job()
-        self.assertEqual(job.prompt_version,"exam-single-v4-coach-b3-1")
+        self.assertEqual(job.prompt_version,"exam-single-v4-teacher-1")
         self.assertIn("N4 빔과 박 묶음",job.prompt_text)
         self.assertIn("notation_suggestion",job.prompt_text)
         value = {"status":"completed","recognized_musicxml":"<score-partwise/>","score":100,"pitch_accuracy":100,"rhythm_accuracy":100,"feedback":{"summary":"음정과 리듬은 맞고 표기를 더 읽기 좋게 해 봐요.","recommendations":[]},"annotations":[{"type":"notation_error","measure":1,"note_index":2,"end_note_index":5,"message":"6/8의 빔을 3개씩 묶어 봐요."},{"type":"notation_suggestion","measure":3,"note_index":1,"end_note_index":None,"message":"권장 제자리표를 적어 봐요."}]}
@@ -384,6 +384,85 @@ class FlowTests(TestCase):
         with self.settings(OPENROUTER_API_KEY=""):
             self.assertEqual(execute_job(job),0)
         self.assertEqual(self.client.get(f'/api/v1/attempts/{attempt["id"]}/result/').data["job_id"],retried.data["job_id"])
+
+    def act_as(self, username):
+        """Switch the client to another learner: one learner may hold only one active exam."""
+        user, _ = get_user_model().objects.get_or_create(username=username)
+        token, _ = Token.objects.get_or_create(user=user)
+        self.client.credentials(HTTP_AUTHORIZATION="Bearer " + token.key)
+
+    def unused_exam_question(self):
+        return current_versions("exam").exclude(question_id__in=Attempt.objects.filter(user=self.user).values("question_version__question_id")).order_by("question__order").first().metadata
+
+    def test_ai_grading_kill_switch_stops_new_exams_and_holds_submitted_answers(self):
+        in_progress = self.begin()
+        self.act_as("second")
+        q = self.unused_exam_question()
+        ready = self.post("attempts/", {"question_id":q["id"], "question_version":q["version"]})
+        self.assertEqual(ready.status_code, 201, ready.data)
+        with self.settings(AI_GRADING_ENABLED=False):
+            self.assertEqual(self.post(f'attempts/{ready.data["id"]}/start/').data["error"]["code"], "EXAM_PAUSED")
+            self.act_as("third")
+            q = self.unused_exam_question()
+            blocked = self.post("attempts/", {"question_id":q["id"], "question_version":q["version"]})
+            self.assertEqual(blocked.status_code, 409)
+            self.assertEqual(blocked.data["error"]["code"], "EXAM_PAUSED")
+            level_test = self.post("attempts/", {"question_id":q["id"], "question_version":q["version"], "level_test_stage":1})
+            self.assertEqual(level_test.data["error"]["code"], "EXAM_PAUSED")
+            practice = self.client.get("/api/v1/questions/?collection=classical").data["results"][0]
+            response = self.post("attempts/", {"question_id":practice["id"], "question_version":practice["version"], "mode":"practice"})
+            self.assertEqual(response.status_code, 201, response.data)
+            # An exam already in progress finishes: the answer is kept and its job waits, unfailed.
+            self.act_as("learner")
+            answer = self.upload(in_progress)
+            submitted = self.post(f'attempts/{in_progress["id"]}/submit/', {"answer_id":answer.data["id"]})
+            self.assertEqual(submitted.status_code, 202, submitted.data)
+            self.assertEqual((submitted.data["status"], submitted.data["stage"], submitted.data["poll_after_ms"]), ("queued", "paused", 30000))
+            self.assertIsNone(claim_job())
+            self.assertEqual(GradingJob.objects.get(id=submitted.data["job_id"]).status, "queued")
+        result = self.client.get(f'/api/v1/attempts/{in_progress["id"]}/result/').data
+        self.assertEqual((result["stage"], result["poll_after_ms"]), ("pending", 2000))
+        self.assertEqual(str(claim_job().id), submitted.data["job_id"])
+        self.act_as("second")
+        self.assertEqual(self.post(f'attempts/{ready.data["id"]}/start/').status_code, 200)
+
+    def test_ai_grading_kill_switch_blocks_retries_until_enabled(self):
+        attempt, _, _ = self.submitted(); job = claim_job()
+        with self.settings(OPENROUTER_API_KEY=""):
+            execute_job(job)
+        with self.settings(AI_GRADING_ENABLED=False):
+            response = self.post(f'attempts/{attempt["id"]}/grading-retries/')
+            self.assertEqual((response.status_code, response.data["error"]["code"]), (409, "EXAM_PAUSED"))
+        self.assertEqual(self.post(f'attempts/{attempt["id"]}/grading-retries/').status_code, 202)
+
+    def test_check_alerts_reports_backlog_stuck_jobs_and_failures(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from .management.commands.check_alerts import find_problems
+        keys = lambda **options: [key for key, _ in find_problems(**options)]
+        self.assertEqual(keys(), [])
+        _, _, first = self.submitted()
+        created = GradingJob.objects.get(id=first["job_id"]).created_at
+        self.assertEqual(keys(now=created + timedelta(minutes=4)), [])
+        self.assertEqual(keys(now=created + timedelta(minutes=6)), ["grading_backlog"])
+        with self.settings(AI_GRADING_ENABLED=False):
+            self.assertEqual(keys(now=created + timedelta(minutes=6)), ["ai_grading_paused"])
+        job = claim_job()
+        GradingJob.objects.filter(id=job.id).update(lease_expires_at=timezone.now() - timedelta(minutes=5))
+        self.assertEqual(keys(), ["grading_stuck"])
+        failure = {"code": "ENGINE_UNAVAILABLE", "message": "test", "retryable": True}
+        GradingJob.objects.filter(id=job.id).update(status="failed", failure=failure, updated_at=timezone.now())
+        self.act_as("second"); self.submitted(); self.assertIsNotNone(claim_job())
+        GradingJob.objects.filter(status="processing").update(status="failed", failure=failure, updated_at=timezone.now())
+        self.assertEqual(keys(), [], "two finished jobs are below the minimum sample")
+        self.act_as("third"); self.submitted(); self.assertIsNotNone(claim_job())
+        GradingJob.objects.filter(status="processing").update(status="completed", updated_at=timezone.now())
+        problems = find_problems()
+        self.assertEqual([key for key, _ in problems], ["grading_failures"])
+        self.assertIn("2/3", problems[0][1]); self.assertIn("ENGINE_UNAVAILABLE 2", problems[0][1])
+        out = io.StringIO(); call_command("check_alerts", stdout=out)
+        self.assertTrue(out.getvalue().startswith("grading_failures\t"))
+        self.assertEqual(keys(now=timezone.now() + timedelta(hours=1)), [])
 
     def test_rejects_wrong_size_and_missing_auth(self):
         attempt=self.begin(); data=io.BytesIO(); Image.new("RGB",(20,20),"white").save(data,"PNG")

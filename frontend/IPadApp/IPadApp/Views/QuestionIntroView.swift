@@ -66,7 +66,7 @@ struct QuestionIntroView: View {
                 KeyNameText(key:q.keySignature).frame(width:380)
                 Text("\(q.timeSignature.numerator)/\(q.timeSignature.denominator)박자").frame(width:340)
                     .accessibilityLabel("\(q.timeSignature.numerator)분의 \(q.timeSignature.denominator)박자")
-                TempoMark(setting:tempo).frame(width:380)
+                TempoMark(setting:tempo, ink:cardInk).frame(width:380)
             }
             .font(.system(size:72,weight:.bold)).lineLimit(1).minimumScaleFactor(0.5)
             .foregroundStyle(cardInk).frame(height:106)
@@ -201,8 +201,10 @@ private struct KeyNameText: View {
 // Tempo is written against the question's beat unit (quarter, dotted quarter, half, dotted half).
 private struct TempoMark: View {
     let setting: TempoSetting
+    // The note is drawn on a Canvas, so it takes the card's ink explicitly (white on Exam).
+    let ink: Color
     var body: some View {
-        let note = TempoNoteGlyph(beatUnit:setting.beatUnit, height:71.8)
+        let note = TempoNoteGlyph(beatUnit:setting.beatUnit, height:71.8, color:ink)
         HStack(alignment:.firstTextBaseline, spacing:14) {
             note.alignmentGuide(.firstTextBaseline) { $0.height-9 }
             Text("= \(setting.bpm)")

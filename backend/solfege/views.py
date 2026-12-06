@@ -31,6 +31,8 @@ from .presentation import absolute, answer_json, attempt_json, grading_json, que
 from .features import FeatureError
 from .features.registration import ensure_question_analysis
 from .self_assessment import normalize_errors
+from .client_stats import normalize_client_stats
+from .account_consents import telemetry_allowed
 from .catalogs import shipped_questions, practice_difficulty
 from .recommendation import current_versions, recommended_version
 
@@ -46,12 +48,17 @@ def owned(request, attempt_id, lock=False):
 def result_location(request, attempt):
     return absolute(request, f"/api/v1/attempts/{attempt.id}/result/")
 
+def require_ai_grading():
+    """AI_GRADING_ENABLED is the kill switch. 409, not 5xx, so the app shows it at once instead of retrying."""
+    if not settings.AI_GRADING_ENABLED:
+        raise ContractError("EXAM_PAUSED", "지금은 AI 채점을 잠시 멈췄어요. Practice는 계속할 수 있어요.", 409)
+
 def new_job(attempt, answer):
     if attempt.mode != "exam":
         raise ContractError("AI_GRADING_NOT_AVAILABLE", "Practice는 자기채점으로 진행합니다.", 409)
     from .ai_consent import snapshot
     consent = snapshot(attempt.user)
-    job = GradingJob.objects.create(attempt=attempt, answer=answer, consent_snapshot=consent, grading_version=attempt.grading_version, model=settings.OPENROUTER_MODEL, reasoning_effort=settings.OPENROUTER_REASONING_EFFORT, prompt_version=settings.AI_PROMPT_VERSION, timeout_seconds=settings.AI_TIMEOUT_SECONDS, max_output_tokens=settings.AI_MAX_OUTPUT_TOKENS, prompt_text=(settings.BASE_DIR / "solfege" / "grading-prompt-v4.txt").read_text(encoding="utf-8") + "\n" + (settings.BASE_DIR / "solfege" / "notation-rules-v2.txt").read_text(encoding="utf-8"))
+    job = GradingJob.objects.create(attempt=attempt, answer=answer, consent_snapshot=consent, grading_version=attempt.grading_version, model=settings.OPENROUTER_MODEL, reasoning_effort=settings.OPENROUTER_REASONING_EFFORT, prompt_version=settings.AI_PROMPT_VERSION, timeout_seconds=settings.AI_TIMEOUT_SECONDS, max_output_tokens=settings.AI_MAX_OUTPUT_TOKENS, prompt_text=(settings.BASE_DIR / "solfege" / "grading-prompt-v5.txt").read_text(encoding="utf-8") + "\n" + (settings.BASE_DIR / "solfege" / "notation-rules-v2.txt").read_text(encoding="utf-8"))
     attempt.current_job = job
     if job.grading_version in ("ai-melodic-v3", "ai-melodic-v4"):
         job.prompt_text += "\n위치 규칙(v3): note_index/end_note_index는 반드시 정답 MusicXML의 해당 마디 안 note 요소 순서입니다(쉼표 포함, 1부터, 타이로 연결된 기보 음도 각각 셈). 학생 필기의 순서가 아닙니다. 대응 불명확·추가 음은 null로 두세요. 임의 좌표·순서를 만들지 마세요."
@@ -178,6 +185,8 @@ def create_attempt(request):
     if type(version_number) is not int or version_number < 1:
         raise ContractError("VALIDATION_ERROR", "question_version은 양의 정수여야 합니다.")
     def operation():
+        if mode == "exam":
+            require_ai_grading()
         question = get_object_or_404(Question.objects.select_for_update(), id=question_id, published=True)
         if question.current_version != version_number:
             raise ContractError("QUESTION_VERSION_MISMATCH", "문제 버전이 변경되었습니다.", 409)
@@ -227,6 +236,9 @@ def start_attempt(request, attempt_id):
         if attempt.status == "submitted":
             raise ContractError("ATTEMPT_ALREADY_SUBMITTED", "이미 제출한 응시입니다.", 409)
         if attempt.status == "ready":
+            # An exam already in progress may finish; its answer waits in the queue.
+            if attempt.mode == "exam":
+                require_ai_grading()
             attempt.started_at = timezone.now()
             attempt.recommended_end_at = attempt.started_at + timedelta(seconds=attempt.question_snapshot["recommended_duration_seconds"])
             attempt.status = "in_progress"
@@ -296,8 +308,14 @@ def answer_image(request, attempt_id, answer_id):
 @parser_classes([JSONParser])
 def submit_attempt(request, attempt_id):
     owned(request, attempt_id)
-    fields(request.data, {"answer_id"})
+    fields(request.data, {"answer_id"}, {"client_stats"})
     answer_id = uuid_value(request.data["answer_id"], "answer_id")
+    client_stats = None
+    if "client_stats" in request.data:
+        try:
+            client_stats = normalize_client_stats(request.data["client_stats"])
+        except ValueError:
+            raise ContractError("VALIDATION_ERROR", "client_stats의 항목과 값 범위를 확인해 주세요.") from None
     def operation():
         attempt = owned(request, attempt_id, lock=True)
         answer = get_object_or_404(Answer, id=answer_id, attempt=attempt)
@@ -313,12 +331,17 @@ def submit_attempt(request, attempt_id):
         if attempt.status != "in_progress":
             raise ContractError("ATTEMPT_NOT_STARTED", "아직 시작하지 않은 응시입니다.", 409)
         attempt.status, attempt.submitted_at, attempt.submitted_answer = "submitted", timezone.now(), answer
+        # Kept from the first accepted submission only; the fingerprint below leaves it out, so a
+        # retried submit with slightly different counts replays instead of conflicting.
+        # Analytics data: stored only while the account accepts analytics; never blocks the submission.
+        if client_stats is not None and telemetry_allowed(request.user):
+            attempt.client_stats = client_stats
         if attempt.mode == "practice":
             assessment = SelfAssessmentRevision.objects.create(attempt=attempt, revision=0)
-            attempt.save(update_fields=["status", "submitted_at", "submitted_answer"])
+            attempt.save(update_fields=["status", "submitted_at", "submitted_answer", "client_stats"])
             return self_assessment_json(assessment, attempt), 200, result_location(request, attempt)
         job = new_job(attempt, answer)
-        attempt.save(update_fields=["status", "submitted_at", "submitted_answer", "current_job"])
+        attempt.save(update_fields=["status", "submitted_at", "submitted_answer", "current_job", "client_stats"])
         return grading_json(job), 202, result_location(request, attempt)
     return run_idempotent(request, {"answer_id": str(answer_id)}, operation)
 
@@ -400,6 +423,7 @@ def retry_grading(request, attempt_id):
             raise ContractError("GRADING_IN_PROGRESS", "채점이 진행 중입니다.", 409)
         if previous.status != "failed" or not (previous.failure or {}).get("retryable"):
             raise ContractError("GRADING_NOT_RETRYABLE", "재시도할 수 없는 결과입니다.", 409)
+        require_ai_grading()
         if attempt.jobs.count() >= settings.AI_MAX_JOBS_PER_ATTEMPT:
             raise ContractError("GRADING_NOT_RETRYABLE", "이 답안의 채점 재시도 한도에 도달했습니다.", 409)
         job = new_job(attempt, attempt.submitted_answer)

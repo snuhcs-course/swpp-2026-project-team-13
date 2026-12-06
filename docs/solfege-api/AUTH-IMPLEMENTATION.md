@@ -87,6 +87,7 @@ v0.8.0이 추가하는 서버 설정은 아래 환경 변수로 조정합니다.
 | AI_MAX_JOBS_PER_USER_PER_DAY | 없음(SIGNUP_ENABLED=true이면 필수) | 사용자별 채점 작업 수, 최근 24시간 | submit, grading-retries |
 | AI_MAX_JOBS_PER_DAY | 없음(SIGNUP_ENABLED=true이면 필수) | 서버 전체 채점 작업 수, 최근 24시간 | submit, grading-retries |
 | AI_MAX_JOBS_PER_ATTEMPT | 3(기존) | 응시별 채점 작업 수, 기간 없음 | grading-retries |
+| AI_GRADING_ENABLED | true | 킬 스위치. false면 409 `EXAM_PAUSED` | Exam·레벨 테스트 생성, 준비된 Exam 시작, grading-retries. 진행 중 Exam의 제출은 받고 채점 작업은 보류(결과 `stage`=`paused`) |
 | TRUSTED_PROXIES | 빈 목록 | 쉼표로 구분한 CIDR 목록. 현재 배포에서는 cloudflared 컨테이너 주소/32 | [클라이언트 IP 판정](#클라이언트-ip-판정), [프록시 경유 요청](#공개-origin과-프록시-경유-요청) |
 | CLIENT_IP_HEADER | 없음 | 신뢰 프록시가 접속 IP 하나를 담아 보내는 헤더 이름. 현재 배포에서는 CF-Connecting-IP | [클라이언트 IP 판정](#클라이언트-ip-판정) |
 | PORT | 8000 | api 서버가 수신할 포트 | boot.py |

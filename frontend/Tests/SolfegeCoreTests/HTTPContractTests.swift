@@ -18,6 +18,51 @@ final class StubProtocol:URLProtocol {
     override func stopLoading() { }
 }
 @MainActor final class HTTPContractTests:XCTestCase {
+    func testOneTransientTLSRecoveryReusesExactBodyAndIdempotencyKey() async throws {
+        let config=URLSessionConfiguration.ephemeral;config.protocolClasses=[StubProtocol.self]
+        let api=try HTTPExamAPI(base:URL(string:"https://api.sori.example/api/v1/")!,token:"fixture",session:URLSession(configuration:config))
+        let body=Data("same frozen answer".utf8), key=UUID()
+        let request=try api.request(api.endpoint("attempts/fixture/submit/"),method:"POST",body:body,contentType:"application/json",key:key)
+        var count=0
+        StubProtocol.handler={ r in
+            count+=1
+            XCTAssertEqual(try Self.bodyData(r),body)
+            XCTAssertEqual(r.value(forHTTPHeaderField:"Idempotency-Key"),key.uuidString.lowercased())
+            if count==1 { throw URLError(.secureConnectionFailed) }
+            return (200,"application/json",Data("{}".utf8))
+        }
+        defer { StubProtocol.handler=nil }
+        _=try await api.execute(request,limit:128)
+        XCTAssertEqual(count,2)
+        XCTAssertNil(HTTPExamAPI.retryPolicy(URLError(.secureConnectionFailed),trial:1))
+    }
+    private static func bodyData(_ request: URLRequest) throws -> Data {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open(); defer { stream.close() }
+        var data = Data(), buffer = [UInt8](repeating:0,count:4096)
+        while true {
+            let count = stream.read(&buffer,maxLength:4096)
+            if count < 0 { throw stream.streamError ?? URLError(.cannotDecodeRawData) }
+            if count == 0 { return data }
+            data.append(contentsOf:buffer.prefix(count))
+        }
+    }
+    func testCertificateErrorsAreNotRetriedAndUnkeyedMutationsAreNotReplayed() async throws {
+        let wrapped=NSError(domain:NSURLErrorDomain,code:URLError.secureConnectionFailed.rawValue,
+                            userInfo:[NSUnderlyingErrorKey:NSError(domain:NSURLErrorDomain,code:URLError.serverCertificateUntrusted.rawValue)])
+        XCTAssertTrue(NetworkDiagnostics.containsCertificateError(wrapped))
+        XCTAssertNil(HTTPExamAPI.retryPolicy(wrapped,trial:0))
+        let config=URLSessionConfiguration.ephemeral;config.protocolClasses=[StubProtocol.self]
+        let api=try HTTPExamAPI(base:URL(string:"https://api.sori.example/api/v1/")!,token:"fixture",session:URLSession(configuration:config))
+        var count=0
+        StubProtocol.handler={ _ in count+=1;throw URLError(.secureConnectionFailed) }
+        defer { StubProtocol.handler=nil }
+        do {
+            _=try await api.execute(api.request(api.endpoint("auth/login/"),method:"POST"),limit:128)
+            XCTFail("An unkeyed mutation must not be replayed")
+        } catch { XCTAssertEqual(count,1) }
+    }
     func testExamOfferUsesAuthenticatedReadAndDecodesContinuousScores() async throws {
         let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [StubProtocol.self]
         let api = try HTTPExamAPI(base:URL(string:"https://api.sori.example/api/v1/")!,token:"test-token",session:URLSession(configuration:config))
@@ -81,7 +126,7 @@ final class StubProtocol:URLProtocol {
         _=try await api.result(attempt);_=try await api.retryGrading(attempt,key:key)
         let mxl=try await api.asset(question.scoreAssets.main.url,authenticated:true,limit:1_048_576)
         XCTAssertEqual(mxl.sha256,question.scoreAssets.main.sha256);XCTAssertEqual(calls.count,12)
-        XCTAssertTrue(calls.contains("GET questions/?page=1&page_size=50"));XCTAssertFalse(calls.contains { $0.hasPrefix("PATCH") })
+        XCTAssertTrue(calls.contains("GET questions/?page=1&page_size=200"));XCTAssertFalse(calls.contains { $0.hasPrefix("PATCH") })
     }
     func testClassicalFilterDoesNotChangePracticePagination() async throws {
         let config=URLSessionConfiguration.ephemeral;config.protocolClasses=[StubProtocol.self]
@@ -102,10 +147,10 @@ final class StubProtocol:URLProtocol {
         _=try await api.classicalQuestions(page:2)
         _=try await api.questions(page:2)
         XCTAssertEqual(paths,[
-            "questions/?page=1&page_size=50",
+            "questions/?page=1&page_size=200",
             "questions/?page=1&page_size=50&collection=classical",
             "questions/?page=2&page_size=50&collection=classical",
-            "questions/?page=2&page_size=50"
+            "questions/?page=2&page_size=200"
         ])
     }
     func testRecommendedQuestionUsesItsOwnRouteAndDecodesAsQuestionDetail() async throws {

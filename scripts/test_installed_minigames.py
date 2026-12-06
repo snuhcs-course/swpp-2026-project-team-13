@@ -28,7 +28,10 @@ class InstalledMinigamesTests(unittest.TestCase):
             data=(self.resources/entry['file']).read_bytes()
             self.assertEqual(len(data),entry['size_bytes'])
             self.assertEqual(hashlib.sha256(data).hexdigest(),entry['sha256'])
-            self.assertIn(entry['file'],allowed)
+            # v1 remains a reproducible legacy fixture; only the latest pack
+            # belongs in a new device installation.
+            if not (self.resources/'installed-minigames-v2.json').exists():
+                self.assertIn(entry['file'],allowed)
             total+=len(data)
         self.assertLess(total,2*1024*1024)
         self.assertNotIn('memory-run-v3.json',allowed)

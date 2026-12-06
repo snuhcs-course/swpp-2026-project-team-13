@@ -2,6 +2,20 @@ import XCTest
 @testable import SolfegeCore
 
 final class PlaybackTimingTests: XCTestCase {
+    func testProductionCountInEventsHaveExactMeterSpacingAndAnAudibleLead() throws {
+        let cases:[(Int,Int,[Int])] = [
+            (4,4,[137,617,1097,1577]),(3,4,[137,617,1097]),
+            (6,8,[137,377,617,857,1097,1337]),(2,2,[137,1097])
+        ]
+        for (beats,unit,onsets) in cases {
+            let plan=PlaybackPlan.exam(meter:TimeSignature(numerator:beats,denominator:unit),scaleMeasures:1)
+            let count=try XCTUnwrap(plan.countIn)
+            let notes=count.events(leadTicks:137)
+            XCTAssertEqual(notes.map(\.onset),onsets)
+            XCTAssertTrue(notes.allSatisfy { $0.midi == 60 && $0.duration>0 })
+            XCTAssertEqual(count.beforeStepOrders,[1,11])
+        }
+    }
     // Read the actual MIDI event times, rather than reusing the count-in generator.
     func notes(_ data:Data) throws -> [[(tick:Int, midi:Int, velocity:Int)]] {
         let bytes = [UInt8](data)

@@ -1,6 +1,7 @@
 from django.urls import path
 from . import views
 from . import rhythm_views
+from . import minigame_views
 from . import auth_views
 from . import content_delivery
 from . import ai_consent, activity, support
@@ -10,6 +11,7 @@ urlpatterns = [
     path("content/manifest/", content_delivery.manifest),
     path("content/assets/<str:digest>/", content_delivery.asset),
     path("drills/rhythm/plays/", rhythm_views.plays),
+    path("drills/plays/", minigame_views.plays),
     path("auth/signup-availability/", auth_views.signup_availability),
     path("auth/consent-requirements/", account_consents.requirements),
     path("auth/username-check/", auth_views.username_check),

@@ -23,6 +23,9 @@ struct SessionRecord: Codable, Identifiable {
     /// nil for records saved before this field existed: those results count as already seen.
     /// A new rated Exam sets false at submission and true once its completed result is shown.
     var resultViewed: Bool? = nil
+
+    // Sent with the submission; optional so records saved by older builds still load.
+    var clientStats: ClientStats? = nil
     var canResumePractice: Bool {
         // The current Practice until its self-assessment is complete. Only an app
         // that was closed while practicing restores it; an explicit exit discards it.

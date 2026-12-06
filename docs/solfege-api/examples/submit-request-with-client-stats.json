@@ -1,0 +1,13 @@
+{
+  "answer_id": "44444444-4444-4444-8444-444444444444",
+  "client_stats": {
+    "version": 1,
+    "pause_count": 2,
+    "skip_wait_count": 5,
+    "tutorial_open_count": 0,
+    "background_count": 1,
+    "writing_active_ms": 412000,
+    "stroke_count": 186,
+    "stroke_removed_count": 23
+  }
+}

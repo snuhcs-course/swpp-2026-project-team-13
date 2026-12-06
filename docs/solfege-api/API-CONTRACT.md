@@ -1,4 +1,14 @@
-# solfège API 계약 v0.16.0
+# solfège API 계약 v0.17.0
+
+## v0.17.0 학습 기록 텔레메트리와 AI 채점 킬 스위치
+
+[TELEMETRY-DESIGN.md](../TELEMETRY-DESIGN.md) 4.2–4.3을 구현한다. 기존 경로와 응답은 그대로다.
+
+- 두 데이터 모두 계정의 선택 동의 `telemetry`(`analytics-diagnostics-v1`)를 따른다. 동의가 없으면 `client_stats`는 검증만 하고 저장하지 않으며(제출은 그대로 성공), `POST /drills/plays/`는 403 `TELEMETRY_CONSENT_REQUIRED`, 동의 시각보다 이른 `started_at`은 403 `TELEMETRY_BEFORE_CONSENT`다. `PUT /me/consents/`로 철회하면 그 계정의 Memory run·Echo Dragon 기록과 해당 멱등 기록을 지우고 `client_stats`를 비운다(리듬 기록과 같다).
+
+- `POST /attempts/{id}/submit/`는 선택 필드 `client_stats`(OpenAPI `ClientStats`, [예시](examples/submit-request-with-client-stats.json))를 받는다. 일시정지·필기 대기 건너뛰기·튜토리얼·백그라운드 횟수, 필기 활동 시간, 획 추가·삭제 수만 담고, 키가 하나라도 빠지거나 알 수 없는 키·범위 밖 값이 있으면 400 `VALIDATION_ERROR`다. 처음 받아들인 제출의 값만 `Attempt.client_stats`에 저장하고, 멱등성 지문은 여전히 `answer_id`만 본다. 앱은 400을 받으면 같은 멱등 키로 `client_stats` 없이 다시 보낸다.
+- `POST /drills/plays/`는 Memory run 한 문제(`MemoryRunPlay`, [예시](examples/minigame-play-memory-run.json))나 Echo Dragon 한 스테이지(`EchoDragonPlay`, [예시](examples/minigame-play-echo-dragon.json))를 저장한다. Bearer 인증과 `Idempotency-Key`(= `client_play_id`)가 필요하고 64 KiB 이하다. 서버가 결과를 다시 계산하며, 같은 `client_play_id`에 다른 내용이면 409 `MINIGAME_PLAY_CONFLICT`, 서버에 없는 Memory run 카탈로그나 Echo 버전이면 409 `MINIGAME_CATALOG_MISMATCH`다. `GET /drills/plays/`는 자기 기록을 30개씩 돌려준다. 기록은 계정 삭제 때 함께 지운다.
+- 서버 설정 `AI_GRADING_ENABLED=false`(킬 스위치)이면 시험 응시 생성·시작과 채점 재요청이 409 `EXAM_PAUSED`다. 이미 제출한 답안의 채점 작업은 실패시키지 않고 `queued`로 보류하며, 결과 응답은 `stage: "paused"`, `poll_after_ms: 30000`이다. Practice는 영향이 없다. 운영 절차는 [deploy/README.md](../../deploy/README.md#경보와-킬-스위치)다.
 
 ## v0.16.0 베타 동의·계정 기록
 

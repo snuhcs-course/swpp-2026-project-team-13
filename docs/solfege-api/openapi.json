@@ -2,8 +2,8 @@
   "openapi": "3.0.3",
   "info": {
     "title": "solfège iPad Exam API",
-    "version": "0.16.0",
-    "description": "solfège iPad practice and exam API. Practice uses immediate measure-level self-assessment without an AI job; Exam retains asynchronous OpenRouter grading and Korean feedback. Attempt snapshots pin the problem, playback plan and Feature v1 analysis. API-CONTRACT.md defines invariants; legacy requests without mode remain Exam. Password login uses one persistent, revocable DRF bearer token per user and shared PostgreSQL login limits. Signup, signup availability and account deletion from API contract v0.8.0 are implemented. Items marked x-status: planned (grading quotas) are defined by contract v0.8.0 and are not implemented yet. From contract v0.8.0, absolute URLs in responses (asset urls, image_url, template_png_url, next/previous, Location) use the public origin that received the request, including behind an HTTPS proxy. A proxy in front of the server may return non-contract error responses (HTML body, no X-Request-ID) when the server is unavailable or the request is blocked; clients treat an undecodable error other than 401 as a server connection problem, do not branch on error.code, and never change authentication state for it. Server 401 responses always use the contract format. Version 0.9.0 adds authenticated, idempotent Rhythm Puzzle drill observations with server-side sounding-time regrading; all authentication and Practice/Exam contracts are retained. Version 0.10.0 makes learning_goal optional at signup: an omitted goal is stored and returned as null until PATCH /me/ sets one, and null means not chosen yet, unlike other. Version 0.11.0 adds POST /auth/username-check/, an advisory public username availability check with its own per-IP limit; signup 409 USERNAME_TAKEN stays authoritative. Version 0.15.0 removes learning goals: UserProfile has no learning_goal, signup rejects it as an unknown field, and PATCH /me/ is gone (405). Version 0.16.0 adds explicit age 14+ signup confirmation, account-owned AI sharing consent with a worker-side frozen receipt, and Seoul calendar account activity."
+    "version": "0.17.0",
+    "description": "solfège iPad practice and exam API. Practice uses immediate measure-level self-assessment without an AI job; Exam retains asynchronous OpenRouter grading and Korean feedback. Attempt snapshots pin the problem, playback plan and Feature v1 analysis. API-CONTRACT.md defines invariants; legacy requests without mode remain Exam. Password login uses one persistent, revocable DRF bearer token per user and shared PostgreSQL login limits. Signup, signup availability and account deletion from API contract v0.8.0 are implemented. Items marked x-status: planned (grading quotas) are defined by contract v0.8.0 and are not implemented yet. From contract v0.8.0, absolute URLs in responses (asset urls, image_url, template_png_url, next/previous, Location) use the public origin that received the request, including behind an HTTPS proxy. A proxy in front of the server may return non-contract error responses (HTML body, no X-Request-ID) when the server is unavailable or the request is blocked; clients treat an undecodable error other than 401 as a server connection problem, do not branch on error.code, and never change authentication state for it. Server 401 responses always use the contract format. Version 0.9.0 adds authenticated, idempotent Rhythm Puzzle drill observations with server-side sounding-time regrading; all authentication and Practice/Exam contracts are retained. Version 0.10.0 makes learning_goal optional at signup: an omitted goal is stored and returned as null until PATCH /me/ sets one, and null means not chosen yet, unlike other. Version 0.11.0 adds POST /auth/username-check/, an advisory public username availability check with its own per-IP limit; signup 409 USERNAME_TAKEN stays authoritative. Version 0.15.0 removes learning goals: UserProfile has no learning_goal, signup rejects it as an unknown field, and PATCH /me/ is gone (405). Version 0.16.0 adds explicit age 14+ signup confirmation, account-owned AI sharing consent with a worker-side frozen receipt, and Seoul calendar account activity. Version 0.17.0 adds the optional client_stats behaviour summary to POST /attempts/{id}/submit/ (kept from the first accepted submission of an account with analytics consent only; the idempotency fingerprint still covers answer_id alone), POST/GET /drills/plays/ for Memory run and Echo Dragon plays regraded on the server (analytics consent required, deleted on withdrawal like Rhythm plays), and 409 EXAM_PAUSED while the AI_GRADING_ENABLED kill switch is off."
   },
   "servers": [
     {
@@ -2991,6 +2991,143 @@
           }
         }
       }
+    },
+    "/drills/plays/": {
+      "get": {
+        "operationId": "listMinigamePlays",
+        "summary": "List the authenticated user's Memory run and Echo Dragon plays, newest first",
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Own records, 30 per page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MinigamePlayPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "saveMinigamePlay",
+        "summary": "Store an immutable Memory run question or Echo Dragon stage after server-side regrading",
+        "description": "Maximum 64 KiB. The stored result never trusts the app's own score. A duplicate client_play_id with identical content returns the original receipt even with a new transport key. Deleted with the account.",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MinigamePlayRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Identical existing play",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MinigamePlayReceipt"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "New immutable play",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MinigamePlayReceipt"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "VALIDATION_ERROR: unknown or missing fields, values out of range, or an inconsistent run",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "TELEMETRY_CONSENT_REQUIRED when the account has not accepted analytics, or TELEMETRY_BEFORE_CONSENT when started_at precedes the current analytics consent. Final: the app drops the play.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Idempotency conflict, MINIGAME_PLAY_CONFLICT (same client_play_id, different content) or MINIGAME_CATALOG_MISMATCH",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "RECORD_TOO_LARGE: over 64 KiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4488,6 +4625,9 @@
           "answer_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "client_stats": {
+            "$ref": "#/components/schemas/ClientStats"
           }
         },
         "required": [
@@ -5919,6 +6059,506 @@
             "format": "date-time"
           }
         }
+      },
+      "ClientStats": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Per-attempt counts from the app (docs/TELEMETRY-DESIGN.md 4.2). No handwriting, coordinates or text. Every key is required; unknown keys are rejected with 400 VALIDATION_ERROR.",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ]
+          },
+          "pause_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "skip_wait_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "tutorial_open_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "background_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "writing_active_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 21600000
+          },
+          "stroke_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "stroke_removed_count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          }
+        },
+        "required": [
+          "version",
+          "pause_count",
+          "skip_wait_count",
+          "tutorial_open_count",
+          "background_count",
+          "writing_active_ms",
+          "stroke_count",
+          "stroke_removed_count"
+        ],
+        "example": {
+          "version": 1,
+          "pause_count": 2,
+          "skip_wait_count": 5,
+          "tutorial_open_count": 0,
+          "background_count": 1,
+          "writing_active_ms": 412000,
+          "stroke_count": 186,
+          "stroke_removed_count": 23
+        }
+      },
+      "MemoryRunPlay": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "One Memory run question. The server finds the catalog by catalog_sha256 among the published memory-run-vN.json assets, checks the excerpt's first bar and bar count, and recomputes accuracy over the notes that were not given (half rounds up).",
+        "properties": {
+          "client_play_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "stairs",
+              "daily",
+              "menu"
+            ]
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "With a time zone"
+          },
+          "active_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "game": {
+            "type": "string",
+            "enum": [
+              "memoryRun"
+            ]
+          },
+          "catalog_sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "excerpt_id": {
+            "type": "string"
+          },
+          "level": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "mode": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "first": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "bars": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64
+          },
+          "quarter_bpm": {
+            "type": "number",
+            "minimum": 20,
+            "maximum": 400
+          },
+          "expected": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 400,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 127
+            }
+          },
+          "given_indices": {
+            "type": "array",
+            "uniqueItems": true,
+            "items": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "actual": {
+            "type": "array",
+            "description": "Same length as expected",
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 127,
+              "nullable": true
+            }
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "submitted",
+              "abandoned",
+              "technical_error"
+            ]
+          },
+          "listen_starts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "listen_completed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "interruptions": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "replay_with_count_in": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "replay_direct": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
+          },
+          "prior_exposures": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "prior_pattern_exposures": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "input_policy": {
+            "type": "string",
+            "maxLength": 40
+          },
+          "retry_of": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true
+          }
+        },
+        "example": {
+          "client_play_id": "5b1f0c1e-7a52-4c55-9d7e-2f0a6f1c9b01",
+          "game": "memoryRun",
+          "source": "daily",
+          "started_at": "2026-12-01T10:00:00Z",
+          "active_ms": 30000,
+          "catalog_sha256": "e70abfdcb2b3c4c6354c076748acf152d1aa724cd1d415123a19d3ae20e3b209",
+          "excerpt_id": "Hollis-1915_52-02:v1:1:2",
+          "level": "beginner",
+          "mode": "standard",
+          "first": 1,
+          "bars": 2,
+          "quarter_bpm": 80,
+          "expected": [
+            60,
+            62,
+            64,
+            65
+          ],
+          "given_indices": [
+            0
+          ],
+          "actual": [
+            null,
+            62,
+            64,
+            66
+          ],
+          "outcome": "submitted",
+          "listen_starts": 2,
+          "listen_completed": 1,
+          "interruptions": 0,
+          "replay_with_count_in": 1,
+          "replay_direct": 0,
+          "prior_exposures": 0,
+          "prior_pattern_exposures": 0,
+          "input_policy": "guided-first-manual-v3",
+          "retry_of": null
+        },
+        "required": [
+          "active_ms",
+          "actual",
+          "bars",
+          "catalog_sha256",
+          "client_play_id",
+          "excerpt_id",
+          "expected",
+          "first",
+          "game",
+          "given_indices",
+          "input_policy",
+          "interruptions",
+          "level",
+          "listen_completed",
+          "listen_starts",
+          "mode",
+          "outcome",
+          "prior_exposures",
+          "prior_pattern_exposures",
+          "quarter_bpm",
+          "replay_direct",
+          "replay_with_count_in",
+          "retry_of",
+          "source",
+          "started_at"
+        ]
+      },
+      "EchoDragonPlay": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "One Echo Dragon stage (ten questions, three hearts). Questions come from a fixed seed on the device, so the server checks shape and consistency only: a question is solved before the next starts, mistakes total at most 3, and outcome matches the run.",
+        "properties": {
+          "client_play_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "stairs",
+              "daily",
+              "menu"
+            ]
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "With a time zone"
+          },
+          "active_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 86400000
+          },
+          "game": {
+            "type": "string",
+            "enum": [
+              "echoDragon"
+            ]
+          },
+          "stage": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "version": {
+            "type": "string",
+            "enum": [
+              "echo-interval-stages-1"
+            ]
+          },
+          "distances": {
+            "type": "array",
+            "minItems": 10,
+            "maxItems": 10,
+            "items": {
+              "type": "integer",
+              "minimum": -24,
+              "maximum": 24,
+              "not": {
+                "enum": [
+                  0
+                ]
+              }
+            }
+          },
+          "errors": {
+            "type": "array",
+            "minItems": 10,
+            "maxItems": 10,
+            "items": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 3
+            }
+          },
+          "solved": {
+            "type": "array",
+            "minItems": 10,
+            "maxItems": 10,
+            "items": {
+              "type": "boolean"
+            }
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "complete",
+              "failed",
+              "quit"
+            ]
+          }
+        },
+        "example": {
+          "client_play_id": "7c2e1d2f-8b63-4d66-8e8f-3a1b7f2dac02",
+          "game": "echoDragon",
+          "source": "stairs",
+          "started_at": "2026-12-01T01:00:00Z",
+          "active_ms": 40000,
+          "stage": 3,
+          "version": "echo-interval-stages-1",
+          "distances": [
+            2,
+            -3,
+            4,
+            1,
+            -2,
+            3,
+            -4,
+            1,
+            2,
+            -1
+          ],
+          "errors": [
+            0,
+            1,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "solved": [
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true
+          ],
+          "outcome": "complete"
+        },
+        "required": [
+          "active_ms",
+          "client_play_id",
+          "distances",
+          "errors",
+          "game",
+          "outcome",
+          "solved",
+          "source",
+          "stage",
+          "started_at",
+          "version"
+        ]
+      },
+      "MinigamePlayRequest": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/MemoryRunPlay"
+          },
+          {
+            "$ref": "#/components/schemas/EchoDragonPlay"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "game",
+          "mapping": {
+            "memoryRun": "#/components/schemas/MemoryRunPlay",
+            "echoDragon": "#/components/schemas/EchoDragonPlay"
+          }
+        }
+      },
+      "MinigamePlayReceipt": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "client_play_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "game": {
+            "type": "string",
+            "enum": [
+              "memoryRun",
+              "echoDragon"
+            ]
+          },
+          "catalog_sha256": {
+            "type": "string",
+            "description": "Empty for Echo Dragon"
+          },
+          "result": {
+            "type": "object",
+            "description": "Server-computed. memoryRun: source, outcome, graded_notes, correct_notes, accuracy (null unless submitted), clear. echoDragon: source, outcome, solved, mistakes, clear, first_try."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "client_play_id",
+          "game",
+          "catalog_sha256",
+          "result",
+          "created_at"
+        ]
+      },
+      "MinigamePlayPage": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "integer"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MinigamePlayReceipt"
+            }
+          }
+        },
+        "required": [
+          "count",
+          "results"
+        ]
       }
     },
     "responses": {

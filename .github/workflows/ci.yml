@@ -98,6 +98,9 @@ jobs:
         run: python manage.py test solfege.tests_account_services solfege.tests_public_policy solfege.tests_support --noinput
       - run: python ../scripts/test_content.py
       - run: python ../scripts/test_installed_minigames.py
+      - run: python ../scripts/test_beta_polish.py
+      - run: python ../scripts/test_ipad_packaging.py
+      - run: python ../scripts/test_swift_package_resolution.py
       - name: Verify online content integrity, tiny demo and device bundle policy
         run: python ../scripts/test_content_delivery.py
       - run: python ../scripts/test_engraving.py
@@ -154,11 +157,12 @@ jobs:
       # Export a compiled device app before tests on every run, PRs included; failures remain visible and required.
       - name: Build unsigned iPad app for Windows installation
         run: >-
-          xcodebuild -quiet -project frontend/IPadApp/IPadApp.xcodeproj
+          xcodebuild -quiet -clonedSourcePackagesDirPath build/SourcePackages -disableAutomaticPackageResolution -project frontend/IPadApp/IPadApp.xcodeproj
           -scheme IPadApp -configuration Debug -sdk iphoneos
           -destination 'generic/platform=iOS'
           -derivedDataPath build/Device
           ARCHS=arm64 CODE_SIGNING_ALLOWED=NO
+          CURRENT_PROJECT_VERSION=${{ github.run_number }} SORI_BUILD_CHANNEL=alpha
           ENABLE_DEBUG_DYLIB=NO ENABLE_PREVIEWS=NO build
       - name: Verify device architecture and package IPA
         run: |
@@ -173,6 +177,17 @@ jobs:
             dist/ipad/INSTALL-WINDOWS.md
             dist/ipad/build-info.json
             dist/ipad/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
+
+      - name: Package local-server IPA from the same device build
+        run: python3 scripts/package-ipad.py --app build/Device/Build/Products/Debug-iphoneos/IPadApp.app --output dist/ipad-local --local-server
+      - name: Upload local-server installation package
+        uses: actions/upload-artifact@v4
+        with:
+          name: solfege-iPad-local-server
+          path: dist/ipad-local/
           if-no-files-found: error
           retention-days: 14
           compression-level: 0
@@ -203,7 +218,7 @@ jobs:
           cache-scope: integration
       - name: Build iPad app for simulator
         run: >-
-          xcodebuild -quiet -project frontend/IPadApp/IPadApp.xcodeproj
+          xcodebuild -quiet -clonedSourcePackagesDirPath build/SourcePackages -disableAutomaticPackageResolution -project frontend/IPadApp/IPadApp.xcodeproj
           -scheme IPadApp -configuration Debug
           -destination 'generic/platform=iOS Simulator'
           -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
@@ -213,7 +228,7 @@ jobs:
           SIM_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for group in d["devices"].values() for x in group if x["name"].startswith("iPad")))')
           mkdir -p build
           set -o pipefail
-          xcodebuild -quiet -project frontend/IPadApp/IPadApp.xcodeproj -scheme IPadApp -configuration Debug -destination "platform=iOS Simulator,id=$SIM_ID" -derivedDataPath build/DerivedData -resultBundlePath build/Authentication.xcresult CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -only-testing:IPadAppTests/AuthenticationIntegrationTests/testFailedRecommendationReturnsHomeWithTheServerMessage test 2>&1 | tee build/authentication-tests.log
+          xcodebuild -quiet -clonedSourcePackagesDirPath build/SourcePackages -disableAutomaticPackageResolution -project frontend/IPadApp/IPadApp.xcodeproj -scheme IPadApp -configuration Debug -destination "platform=iOS Simulator,id=$SIM_ID" -derivedDataPath build/DerivedData -resultBundlePath build/Authentication.xcresult CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -only-testing:IPadAppTests/AuthenticationIntegrationTests/testFailedRecommendationReturnsHomeWithTheServerMessage test 2>&1 | tee build/authentication-tests.log
       - name: Report focused regression results immediately
         if: always() && hashFiles('build/Authentication.xcresult/Info.plist') != ''
         run: xcrun xcresulttool get test-results summary --path build/Authentication.xcresult
@@ -221,7 +236,7 @@ jobs:
         run: |
           SIM_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for group in d["devices"].values() for x in group if x["name"].startswith("iPad")))')
           set -o pipefail
-          xcodebuild -quiet -project frontend/IPadApp/IPadApp.xcodeproj -scheme IPadApp -configuration Debug -destination "platform=iOS Simulator,id=$SIM_ID" -derivedDataPath build/DerivedData -resultBundlePath build/Comparison.xcresult CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -only-testing:IPadAppTests/IntegrationTests/testDemoReferenceAssetRoutesReturnPinnedPNGWithOrWithoutSlash -only-testing:IPadAppTests/IntegrationTests/testReferenceImagesAndCompactAnswerRenderTogether -only-testing:IPadAppTests/IntegrationTests/testVoiceSelectionPersistsAndCanPrepareNextProblem -only-testing:IPadAppTests/IntegrationTests/testRealAppFlowPrepareStartSubmitAndRestoreResult -only-testing:IPadAppTests/AuthenticationIntegrationTests -only-testing:IPadAppTests/SignupIntegrationTests -only-testing:IPadAppTests/AccountDeletionIntegrationTests -only-testing:IPadAppTests/MelodyRunIntegrationTests -only-testing:IPadAppTests/ClassicalIntegrationTests -only-testing:IPadAppTests/PracticeLibraryIntegrationTests -only-testing:IPadAppTests/ExamControlsIntegrationTests -only-testing:IPadAppTests/PracticeIntegrationTests -only-testing:IPadAppTests/PracticePlaybackIntegrationTests -only-testing:IPadAppTests/AudioLifecycleIntegrationTests -only-testing:IPadAppTests/RhythmPuzzleIntegrationTests -only-testing:IPadAppTests/MainHomeIntegrationTests -only-testing:IPadAppTests/DrillStairsIntegrationTests -only-testing:IPadAppTests/EchoDragonIntegrationTests -only-testing:IPadAppTests/EchoIntervalStageIntegrationTests -only-testing:IPadAppTests/TutorialOverlayIntegrationTests -only-testing:IPadAppTests/TutorialOfflineIntegrationTests -only-testing:IPadAppTests/ExamRatingIntegrationTests -only-testing:IPadAppTests/FeedbackRatingIntegrationTests -only-testing:IPadAppTests/DailyTrainingIntegrationTests -only-testing:IPadAppTests/BetaReadinessIntegrationTests test 2>&1 | tee build/ipad-tests.log
+          xcodebuild -quiet -clonedSourcePackagesDirPath build/SourcePackages -disableAutomaticPackageResolution -project frontend/IPadApp/IPadApp.xcodeproj -scheme IPadApp -configuration Debug -destination "platform=iOS Simulator,id=$SIM_ID" -derivedDataPath build/DerivedData -resultBundlePath build/Comparison.xcresult CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -only-testing:IPadAppTests/IntegrationTests/testDemoReferenceAssetRoutesReturnPinnedPNGWithOrWithoutSlash -only-testing:IPadAppTests/IntegrationTests/testReferenceImagesAndCompactAnswerRenderTogether -only-testing:IPadAppTests/IntegrationTests/testVoiceSelectionPersistsAndCanPrepareNextProblem -only-testing:IPadAppTests/IntegrationTests/testRealAppFlowPrepareStartSubmitAndRestoreResult -only-testing:IPadAppTests/AuthenticationIntegrationTests -only-testing:IPadAppTests/SignupIntegrationTests -only-testing:IPadAppTests/AccountDeletionIntegrationTests -only-testing:IPadAppTests/MelodyRunIntegrationTests -only-testing:IPadAppTests/ClassicalIntegrationTests -only-testing:IPadAppTests/PracticeLibraryIntegrationTests -only-testing:IPadAppTests/ExamControlsIntegrationTests -only-testing:IPadAppTests/PracticeIntegrationTests -only-testing:IPadAppTests/PracticePlaybackIntegrationTests -only-testing:IPadAppTests/AudioLifecycleIntegrationTests -only-testing:IPadAppTests/RhythmPuzzleIntegrationTests -only-testing:IPadAppTests/MainHomeIntegrationTests -only-testing:IPadAppTests/DrillStairsIntegrationTests -only-testing:IPadAppTests/EchoDragonIntegrationTests -only-testing:IPadAppTests/EchoIntervalStageIntegrationTests -only-testing:IPadAppTests/TutorialOverlayIntegrationTests -only-testing:IPadAppTests/TutorialOfflineIntegrationTests -only-testing:IPadAppTests/ExamRatingIntegrationTests -only-testing:IPadAppTests/FeedbackRatingIntegrationTests -only-testing:IPadAppTests/DailyTrainingIntegrationTests -only-testing:IPadAppTests/BetaReadinessIntegrationTests test 2>&1 | tee build/ipad-tests.log
       - name: Print simulator failure diagnostics
         if: failure()
         run: |
@@ -266,7 +281,7 @@ jobs:
           mkdir -p build
           set -o pipefail
           SIM_ID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(x["udid"] for group in d["devices"].values() for x in group if x["name"].startswith("iPad")))')
-          xcodebuild -quiet -project frontend/IPadApp/IPadApp.xcodeproj -scheme IPadApp -configuration Debug -destination "platform=iOS Simulator,id=$SIM_ID" -derivedDataPath build/OnlineContent -resultBundlePath build/OnlineContent.xcresult SORI_FULL_DEMO=NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -only-testing:IPadAppTests/OnlineContentIntegrationTests -only-testing:IPadAppTests/BetaReadinessIntegrationTests/testFixedStagesAndTheirScoresPrepareWithoutNetworkRequests -only-testing:IPadAppTests/TutorialOfflineIntegrationTests test 2>&1 | tee build/online-tests.log
+          xcodebuild -quiet -clonedSourcePackagesDirPath build/SourcePackages -disableAutomaticPackageResolution -project frontend/IPadApp/IPadApp.xcodeproj -scheme IPadApp -configuration Debug -destination "platform=iOS Simulator,id=$SIM_ID" -derivedDataPath build/OnlineContent -resultBundlePath build/OnlineContent.xcresult SORI_FULL_DEMO=NO CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- -parallel-testing-enabled NO -only-testing:IPadAppTests/OnlineContentIntegrationTests -only-testing:IPadAppTests/BetaReadinessIntegrationTests/testFixedStagesAndTheirScoresPrepareWithoutNetworkRequests -only-testing:IPadAppTests/TutorialOfflineIntegrationTests test 2>&1 | tee build/online-tests.log
       - name: Print online bundle failure diagnostics
         if: failure() && hashFiles('build/OnlineContent.xcresult/Info.plist') != ''
         run: |
