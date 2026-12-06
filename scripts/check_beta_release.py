@@ -46,7 +46,11 @@ def check(app=None):
         if not re.fullmatch(r'[1-9][0-9]*',str(plist.get('CFBundleVersion',''))): errors.append('유효한 빌드 번호가 필요합니다.')
         marker=json.loads((app/'bundled-content.json').read_text(encoding='utf-8'))
         if marker['mode']!='online': errors.append('전체 문제은행이 앱에 포함되어 있습니다.')
-        if not (app/'installed-minigames-v1.json').is_file(): errors.append('고정 미니게임 팩이 빠졌습니다.')
+        # The bundle policy installs v2 and falls back to v1 only where v2 does not exist.
+        pack=RES/'installed-minigames-v2.json'
+        if not pack.is_file(): pack=RES/'installed-minigames-v1.json'
+        names=[pack.name]+[entry['file'] for entry in json.loads(pack.read_text(encoding='utf-8'))['assets'].values()] if pack.is_file() else []
+        if not names or any(not (app/name).is_file() for name in names): errors.append('고정 미니게임 팩이 빠졌습니다.')
     return errors
 
 
