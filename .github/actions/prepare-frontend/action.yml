@@ -28,6 +28,22 @@ runs:
     - name: Fetch pinned external instrument bank and license
       shell: bash
       run: python3 scripts/fetch_soundfont.py
+    - name: Restore pinned Swift package downloads
+      uses: actions/cache/restore@v4
+      id: swift-packages
+      with:
+        path: build/SourcePackages
+        key: ${{ runner.os }}-${{ runner.arch }}-swift-downloads-v1-${{ steps.toolchain.outputs.key }}-${{ hashFiles('frontend/IPadApp/IPadApp.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+    - name: Resolve pinned Swift packages before building
+      shell: bash
+      run: python3 scripts/prepare_swift_packages.py
+    # Save as soon as resolution succeeds, even if a later app test fails.
+    - name: Save verified Swift package downloads
+      if: steps.swift-packages.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: build/SourcePackages
+        key: ${{ steps.swift-packages.outputs.cache-primary-key }}
     - name: Verify composer portraits without external downloads
       shell: bash
       run: |

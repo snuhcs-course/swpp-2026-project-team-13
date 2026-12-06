@@ -27,7 +27,9 @@ import SwiftUI
         XCTAssertTrue(game.canEnter)
     }
     func testMemoryPreparationAndGuideDoNotStartTheListeningClock() async throws {
-        let course: DrillStageCourse = try DemoContent.decode("drill-stage-sets-v3")
+        // The model defaults to the installed pack. Use that exact pack's
+        // course too, rather than a legacy demo question from another version.
+        let course = try ContractJSON.decoder().decode(DrillStageCourse.self,from:InstalledMinigames.data("drill-stage-sets-v3.json"))
         let question = try XCTUnwrap(course.stages.first(where: { $0.game == .memoryRun })?.questions.first)
         let game = MelodyRunModel(stageMode: true)
         defer { game.stop() }

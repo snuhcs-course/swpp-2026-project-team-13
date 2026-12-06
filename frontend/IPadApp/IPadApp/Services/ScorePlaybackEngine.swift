@@ -187,11 +187,7 @@ import AudioToolbox
         let prefix = count?.totalTicks ?? 0
         let lead = leadTicks(index)
         let piano = events.map { MusicEvent(midi:$0.midi,onset:$0.onset+prefix+lead,duration:$0.duration) }
-        let clicks = count.map { count in
-            (0..<(count.measures*count.beatsPerMeasure)).map {
-                MusicEvent(midi:60,onset:$0*count.ticksPerBeat+lead,duration:min(40,count.ticksPerBeat))
-            }
-        } ?? []
+        let clicks = count?.events(leadTicks:lead) ?? []
         return SegmentAudio(piano:piano,clicks:clicks,ticks:ticks+prefix+lead)
     }
     private func sequence(index: Int) throws -> PianoSequenceTransport {

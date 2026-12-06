@@ -88,7 +88,9 @@ import AVFoundation
         let game = makeGame(mode:.memory)
         defer { game.stop() }
         await game.start(); XCTAssertNil(game.error)
-        try await waitUntil({game.canEnter})
+        // Entry is also possible during listening now; this test specifically
+        // covers free recall, which resumes without another count-in.
+        try await waitUntil({game.canReplay})
         let target = try XCTUnwrap(game.answers?.next(in:game.measure))
         let pitch = try XCTUnwrap(game.round?.targets[target].midi)
         game.keyDown(pitch); game.keyUp(pitch)
