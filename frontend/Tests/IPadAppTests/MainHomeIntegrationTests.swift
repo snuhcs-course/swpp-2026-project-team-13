@@ -73,6 +73,10 @@ import XCTest
         XCTAssertEqual(notes.count, DrillStairs.count)
         XCTAssertEqual(notes.first, 48); XCTAssertEqual(notes.last, 98)
         XCTAssertEqual(notes, notes.sorted()); XCTAssertEqual(Set(notes).count, notes.count)
+        let room = MenuKeySound.room
+        XCTAssert((1...100).contains(room.wetDryMix), "menu keys ring in a room, not dry")
+        XCTAssertLessThanOrEqual(room.decayLow, 1, "a short room: the tail must not run into the next screen")
+        XCTAssertLessThan(room.decayHigh, room.decayLow, "highs die first, so the tail stays warm")
     }
 
     func testLogoutReturnsToHomeForTheNextAccount() async {

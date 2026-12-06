@@ -266,14 +266,16 @@ import PencilKit
         api = candidate; store = local; profile = user; history = records; practiceResumeId = resumeId; connected = true
         examOffer = try? local.examOffer()
         if !demo { UserDefaults.standard.set(true, forKey: Self.accountUsedKey); showingSignup = false }
-        // Analytics follows this account's choice before anything else is reported.
-        await refreshAccountConsents()
-        guard current() else { throw CancellationError() }
         // The home screen does not need the library, so its many pages no longer hold the loading overlay.
+        // Nor do the account's consents: that lookup retries, so a slow network held sign-in for up to ~50 s.
+        // Analytics stays off (clearUserState) until the choice arrives, so nothing is reported on a guess,
+        // and a missing required consent still opens its sheet as soon as the lookup answers.
         screen = destination; authenticating = false
         if !local.pendingDiscards().isEmpty { Task { await self.sendPendingDiscards() } }
-        // Still awaited, so sign-in returns with the library in place; a failure here is not a sign-in failure.
+        // Both still awaited, so sign-in returns with them in place; a failure here is not a sign-in failure.
+        async let consents: Void = refreshAccountConsents()
         await loadPracticeLibrary(from: candidate, current: current)
+        await consents
     }
     private func loadPracticeLibrary(from api: any ExamAPI, current: () -> Bool) async {
         questionsLoading = true

@@ -54,6 +54,17 @@ struct DrillRoundResult: Codable, Equatable {
     let elapsedMs: Int
     var correct: Bool { accuracy == 100 && !revealed }
 }
+/// Whether "정답 보기" asks first. A stage and a Daily Training item each ask once;
+/// free play answers at once, as it always has.
+enum RevealConfirmation {
+    static let stageMessage = "정답을 보면 이번 스테이지를 클리어할 수 없어요."
+    static let dailyMessage = "정답을 보면 이 문제는 바로 끝나고 다시 풀 수 없어요."
+    /// `stageAcknowledged` is nil outside a stage.
+    static func needed(stageAcknowledged: Bool?, daily: Bool, dailyAcknowledged: Bool) -> Bool {
+        if let stageAcknowledged { return !stageAcknowledged }
+        return daily && !dailyAcknowledged
+    }
+}
 struct DrillSetAttempt: Codable {
     let stage: Int
     let courseVersion: String

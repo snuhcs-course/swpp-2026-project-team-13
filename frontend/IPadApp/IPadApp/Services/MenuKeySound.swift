@@ -1,5 +1,6 @@
 import Foundation
 import AVFoundation
+import AudioToolbox
 
 /// A tiny, fixed marimba-like UI voice. Learning audio keeps the selected instrument.
 /// Buffers are generated once, with an attack/release envelope and no sound-bank I/O.
@@ -17,6 +18,13 @@ final class MenuKeySound: @unchecked Sendable {
         Array(Set(homeNotes + DrillStairs.stages.compactMap { stairNote(letter:$0.letter,octave:$0.octave) })).sorted()
     }
     static var enabled: Bool { UserDefaults.standard.object(forKey:enabledKey) as? Bool ?? true }
+    /// A short, dense room around the wooden note, set on Apple's Reverb2 directly. A factory
+    /// preset loaded before the unit joins the engine did not apply, and a hall rang ~1.7 s.
+    /// Offline render: about -60 dB at 0.8 s after the key, with a full early tail.
+    struct Room { var wetDryMix: Float; var gainDB: Float; var decayLow: Float; var decayHigh: Float; var minDelay: Float; var maxDelay: Float }
+    /// wet 0 (dry)…100 (all room); decay in seconds at 0 Hz (body) and at Nyquist (shorter = darker);
+    /// delays in seconds (shorter = denser reflections).
+    static let room = Room(wetDryMix:50, gainDB:4, decayLow:0.8, decayHigh:0.2, minDelay:0.005, maxDelay:0.025)
     private let queue = DispatchQueue(label:"solfege.menu-key-sound",qos:.userInitiated)
     private let format = AVAudioFormat(standardFormatWithSampleRate:44100,channels:2)!
     private var engine: AVAudioEngine?
@@ -74,9 +82,16 @@ final class MenuKeySound: @unchecked Sendable {
             try session.setActive(true)
             if engine == nil {
                 let created=AVAudioEngine()
+                // players → submix → reverb → main mixer: the reverb takes a single input.
+                let submix=AVAudioMixerNode(), reverb=AVAudioUnitEffect(audioComponentDescription:AudioComponentDescription(
+                    componentType:kAudioUnitType_Effect,componentSubType:kAudioUnitSubType_Reverb2,
+                    componentManufacturer:kAudioUnitManufacturer_Apple,componentFlags:0,componentFlagsMask:0))
+                created.attach(submix); created.attach(reverb)
+                created.connect(submix,to:reverb,format:format); created.connect(reverb,to:created.mainMixerNode,format:format)
+                Self.apply(Self.room,to:reverb)
                 players=(0..<4).map { _ in AVAudioPlayerNode() }
                 for player in players {
-                    created.attach(player); created.connect(player,to:created.mainMixerNode,format:format)
+                    created.attach(player); created.connect(player,to:submix,format:format)
                     player.volume=0.65
                 }
                 created.prepare(); engine=created
@@ -86,5 +101,14 @@ final class MenuKeySound: @unchecked Sendable {
             let player=players[nextPlayer%players.count]; nextPlayer+=1
             return player
         } catch { engine?.stop(); engine=nil; players=[]; return nil }
+    }
+    /// Set once the unit is attached and connected, so the values hold through initialization.
+    private static func apply(_ room: Room, to reverb: AVAudioUnitEffect) {
+        let values:[(Int,Float)]=[(Int(kReverb2Param_DryWetMix),room.wetDryMix),(Int(kReverb2Param_Gain),room.gainDB),
+            (Int(kReverb2Param_DecayTimeAt0Hz),room.decayLow),(Int(kReverb2Param_DecayTimeAtNyquist),room.decayHigh),
+            (Int(kReverb2Param_MinDelayTime),room.minDelay),(Int(kReverb2Param_MaxDelayTime),room.maxDelay)]
+        for (id,value) in values {
+            AudioUnitSetParameter(reverb.audioUnit,AudioUnitParameterID(id),kAudioUnitScope_Global,0,value,0)
+        }
     }
 }

@@ -10,6 +10,8 @@ struct MelodyRunView: View {
     @State private var choosingDifficulty = false
     @State private var confirmingExit = false
     @State private var confirmingReveal = false
+    // A Daily item asks once, as a stage does; the item's own cover holds it.
+    @State private var dailyRevealAcknowledged = false
     private let daily: DailyGameContext?
     private let stage: DrillStageContext?
     init(connection: RhythmConnection? = nil, daily: DailyGameContext? = nil, stage: DrillStageContext? = nil, preparedGame: MelodyRunModel? = nil) {
@@ -78,8 +80,8 @@ struct MelodyRunView: View {
                     Button("확인") { game.error=nil }
                 }
             } message: { Text(confirmingExit ? "진행 상황이 저장되지 않습니다. 정말 종료하시겠습니까?" : game.error ?? "") }
-            .confirmationDialog("정답을 보면 이번 스테이지를 클리어할 수 없어요.",isPresented:$confirmingReveal,titleVisibility:.visible) {
-                Button("정답 보기",role:.destructive) { stage?.acknowledgeReveal(); game.revealAnswer() }
+            .confirmationDialog(stage != nil ? RevealConfirmation.stageMessage : RevealConfirmation.dailyMessage,isPresented:$confirmingReveal,titleVisibility:.visible) {
+                Button("정답 보기",role:.destructive) { acknowledgeReveal(); game.revealAnswer() }
                 Button("취소",role:.cancel) { }
             }
             .onChange(of:scenePhase) { _, phase in if phase != .active { game.pause() } }
@@ -225,7 +227,7 @@ struct MelodyRunView: View {
             Spacer()
             if game.page == .playing && game.settings.mode == .memory {
                 Button {
-                    if let stage, !stage.revealAcknowledged { confirmingReveal=true }
+                    if needsRevealConfirmation { confirmingReveal=true }
                     else { game.revealAnswer() }
                 } label: { ScoreRevealIcon().frame(width:32,height:32) }
                     .buttonStyle(.bordered).tint(.orange).disabled(!game.canEnter).accessibilityLabel("정답 보고 넘기기")
@@ -306,6 +308,13 @@ struct MelodyRunView: View {
             game.pause(); confirmingExit=true; return
         }
         leave()
+    }
+    private var needsRevealConfirmation: Bool {
+        RevealConfirmation.needed(stageAcknowledged:stage?.revealAcknowledged,daily:daily != nil,dailyAcknowledged:dailyRevealAcknowledged)
+    }
+    private func acknowledgeReveal() {
+        stage?.acknowledgeReveal()
+        if daily != nil { dailyRevealAcknowledged = true }
     }
     private func leave() {
         if let daily { game.stop(); daily.exit(); return }
