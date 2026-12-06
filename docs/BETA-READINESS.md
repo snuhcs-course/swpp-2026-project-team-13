@@ -66,7 +66,8 @@ Signing uses whichever Apple ID of the paid team is added under Xcode > Settings
 Accounts on that Mac; the script passes `-allowProvisioningUpdates`, so Xcode can
 fetch the team's certificates and profiles there on first use.
 
-The build number must exceed prior uploads. The script archives and exports,
+The build number must exceed prior uploads. Build 1 of 0.1.0 (archived 2026-12-03) is the
+one on TestFlight, so the next archive is `--build-number 2`; the project default matches it. The script archives and exports,
 checks the slim bundle, and **does not upload**. Check public policy URLs and
 account deletion on the real server. Final upload and App Store Connect privacy
 answers remain team actions.
