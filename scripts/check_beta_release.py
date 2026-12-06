@@ -27,6 +27,11 @@ def check(app=None):
         resource='privacy-policy-ko-v1.txt' if name=='privacy' else 'terms-of-use-ko-v1.txt'
         if (RES/resource).read_text(encoding='utf-8') != body: errors.append(name+' 앱 문서와 서버 문서가 다릅니다.')
         if app and not (Path(app)/resource).is_file(): errors.append(name+' 문서가 앱에 포함되지 않았습니다.')
+    # Kept out of Git and placed on each Mac, so an archive can silently lose them.
+    local={'GeneralUser-GS.sf2':RES,'melody-classical-piano.sf2':RES,'GoogleService-Info.plist':RES.parent}
+    for name,folder in local.items():
+        if not (folder/name).is_file(): errors.append('이 Mac에 '+name+' 파일이 없습니다. 음원은 scripts/fetch_soundfont.py·fetch_classical_piano.py로 받고, Firebase 설정은 팀에서 받아 넣으세요.')
+        elif app and not (Path(app)/name).is_file(): errors.append(name+' 파일이 앱에 포함되지 않았습니다.')
     privacy=plistlib.loads((ROOT/'frontend/IPadApp/IPadApp/PrivacyInfo.xcprivacy').read_bytes())
     reasons={r['NSPrivacyAccessedAPIType']:r['NSPrivacyAccessedAPITypeReasons'] for r in privacy['NSPrivacyAccessedAPITypes']}
     for name in ('UserDefaults','SystemBootTime','FileTimestamp'):
@@ -41,7 +46,11 @@ def check(app=None):
         if not re.fullmatch(r'[1-9][0-9]*',str(plist.get('CFBundleVersion',''))): errors.append('유효한 빌드 번호가 필요합니다.')
         marker=json.loads((app/'bundled-content.json').read_text(encoding='utf-8'))
         if marker['mode']!='online': errors.append('전체 문제은행이 앱에 포함되어 있습니다.')
-        if not (app/'installed-minigames-v1.json').is_file(): errors.append('고정 미니게임 팩이 빠졌습니다.')
+        # The bundle policy installs v2 and falls back to v1 only where v2 does not exist.
+        pack=RES/'installed-minigames-v2.json'
+        if not pack.is_file(): pack=RES/'installed-minigames-v1.json'
+        names=[pack.name]+[entry['file'] for entry in json.loads(pack.read_text(encoding='utf-8'))['assets'].values()] if pack.is_file() else []
+        if not names or any(not (app/name).is_file() for name in names): errors.append('고정 미니게임 팩이 빠졌습니다.')
     return errors
 
 

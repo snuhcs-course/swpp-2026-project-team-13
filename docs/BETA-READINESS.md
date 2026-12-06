@@ -62,7 +62,12 @@ policy approval, and fetching the pinned instrument resources:
 python3 scripts/archive_testflight.py --team-id YOURTEAMID --build-number NEW_INTEGER --bundle-id org.snuhcs.team13.ipadapp
 ```
 
-The build number must exceed prior uploads. The script archives and exports,
+Signing uses whichever Apple ID of the paid team is added under Xcode > Settings >
+Accounts on that Mac; the script passes `-allowProvisioningUpdates`, so Xcode can
+fetch the team's certificates and profiles there on first use.
+
+The build number must exceed prior uploads. Build 1 of 0.1.0 (archived 2026-12-03) is the
+one on TestFlight, so the next archive is `--build-number 2`; the project default matches it. The script archives and exports,
 checks the slim bundle, and **does not upload**. Check public policy URLs and
 account deletion on the real server. Final upload and App Store Connect privacy
 answers remain team actions.
@@ -87,7 +92,9 @@ three frontend jobs succeed; no simulator or audio checks are optional.
 SDK module caches include the actual toolchain fingerprint, while the Swift
 package cache also includes package, core source and core test hashes. Tests
 still execute on every run. The IPA remains available independently of later
-test results.
+test results. In the full iPad job a failed test is run once more, because a hosted
+simulator's audio server can time out while an output unit starts and abort the
+test that was playing. A test that fails twice still fails the job.
 
 Local verification on 2026-12-01: the 26 applicable stdlib content suites plus
 installed-pack (5 tests, including Windows checkout attributes) and slim-delivery (4 tests) checks passed. The practice

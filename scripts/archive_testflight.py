@@ -23,7 +23,9 @@ def run():
     if output.exists(): parser.error('같은 빌드 번호의 출력 폴더가 있습니다. 기존 아카이브는 덮어쓰지 않습니다.')
     output.mkdir(parents=True)
     archive=output/'solfege.xcarchive'
-    command=['xcodebuild','-project',str(ROOT/'frontend/IPadApp/IPadApp.xcodeproj'),'-scheme','IPadApp',
+    # Lets automatic signing fetch the team's certificates and profiles through the Apple ID
+    # signed in under Xcode > Settings > Accounts, so a Mac that never built for this team works.
+    command=['xcodebuild','-allowProvisioningUpdates','-project',str(ROOT/'frontend/IPadApp/IPadApp.xcodeproj'),'-scheme','IPadApp',
         '-configuration','Release','-destination','generic/platform=iOS','-archivePath',str(archive),
         'DEVELOPMENT_TEAM='+args.team_id,'PRODUCT_BUNDLE_IDENTIFIER='+args.bundle_id,
         'CURRENT_PROJECT_VERSION='+args.build_number,'SORI_FULL_DEMO=NO','SORI_DEVELOPMENT_TOOLS=NO',
@@ -34,7 +36,7 @@ def run():
     options=output/'ExportOptions.plist'
     options.write_bytes(plistlib.dumps({'method':'app-store-connect','teamID':args.team_id,'signingStyle':'automatic',
         'destination':'export','manageAppVersionAndBuildNumber':False,'uploadSymbols':True}))
-    subprocess.run(['xcodebuild','-exportArchive','-archivePath',str(archive),'-exportOptionsPlist',str(options),
+    subprocess.run(['xcodebuild','-exportArchive','-allowProvisioningUpdates','-archivePath',str(archive),'-exportOptionsPlist',str(options),
         '-exportPath',str(output/'Export')],cwd=ROOT,check=True)
     print('아카이브·IPA 준비 완료: '+str(output))
     print('업로드하지 않았습니다. Xcode Organizer 또는 Transporter에서 최종 확인 후 업로드하세요.')

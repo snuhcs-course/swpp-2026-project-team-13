@@ -31,4 +31,13 @@ final class DrillStageSetTests: XCTestCase {
         XCTAssertFalse(attempt.matches(set:set,version:"next-course"))
         XCTAssertFalse(attempt.matches(set:DrillStageSet(number:set.number,game:set.game,questions:Array(set.questions.reversed())),version:c.version))
     }
+    func testRevealAsksOnceInAStageAndInADailyItemButNotInFreePlay() {
+        XCTAssertTrue(RevealConfirmation.needed(stageAcknowledged:false,daily:false,dailyAcknowledged:false))
+        XCTAssertFalse(RevealConfirmation.needed(stageAcknowledged:true,daily:false,dailyAcknowledged:false))
+        XCTAssertTrue(RevealConfirmation.needed(stageAcknowledged:nil,daily:true,dailyAcknowledged:false))
+        XCTAssertFalse(RevealConfirmation.needed(stageAcknowledged:nil,daily:true,dailyAcknowledged:true))
+        XCTAssertFalse(RevealConfirmation.needed(stageAcknowledged:nil,daily:false,dailyAcknowledged:false))
+        XCTAssertNotEqual(RevealConfirmation.dailyMessage,RevealConfirmation.stageMessage)
+        XCTAssertFalse(RevealConfirmation.dailyMessage.contains("스테이지"))
+    }
 }

@@ -137,7 +137,7 @@ def main():
     parser.add_argument("--source", type=Path, required=True)
     args = parser.parse_args()
     SOURCE.mkdir(parents=True, exist_ok=True)
-    provenance = {"source_url": "https://blog.naver.com/smdpnp/222022610009", "revision": "final / 2026-10-29", "questions": {}}
+    provenance = {"revision": "final / 2026-10-29", "questions": {}}
     for number in range(1, 60):
         filename = f"Q{number:03}.musicxml"
         data = (args.source / "MusicXML" / filename).read_bytes()

@@ -12,6 +12,8 @@ struct RhythmPuzzleView: View {
     @State private var dragPoint = CGPoint.zero
     @State private var confirmingExit = false
     @State private var confirmingReveal = false
+    // A Daily item asks once, as a stage does; the item's own cover holds it.
+    @State private var dailyRevealAcknowledged = false
     @State private var showingSpecialHint = false
     private let daily: DailyGameContext?
     private let stage: DrillStageContext?
@@ -108,7 +110,11 @@ struct RhythmPuzzleView: View {
                 Button("종료",role:.destructive) { game.discardStage(); leave() }
             } else if confirmingReveal {
                 Button("계속 풀기",role:.cancel) { game.activate() }
-                Button("정답 보기",role:.destructive) { stage?.acknowledgeReveal(); game.revealAndSkip() }
+                Button("정답 보기",role:.destructive) {
+                    stage?.acknowledgeReveal()
+                    if daily != nil { dailyRevealAcknowledged = true }
+                    game.revealAndSkip()
+                }
             } else {
                 if game.catalog == nil || (daily != nil && game.dailyPool == nil) {
                     Button("다시 시도") { Task { await game.prepareContent(); if daily != nil { await game.prepareDailyPool() }; startDaily() } }
@@ -116,7 +122,7 @@ struct RhythmPuzzleView: View {
                 if game.storageFailed { Button("저장 다시 시도") { game.retryStorage() } }
                 Button("확인") { game.error=nil }
             }
-        } message: { Text(confirmingExit ? "진행 상황이 저장되지 않습니다. 정말 종료하시겠습니까?" : confirmingReveal ? "정답을 보면 이번 스테이지는 클리어할 수 없어요." : game.error ?? "") }
+        } message: { Text(confirmingExit ? "진행 상황이 저장되지 않습니다. 정말 종료하시겠습니까?" : confirmingReveal ? (stage != nil ? RevealConfirmation.stageMessage : RevealConfirmation.dailyMessage) : game.error ?? "") }
         .onChange(of:phase) { _, value in if value == .active { game.activate() } else { dragId = nil; game.pause() } }
         .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.interruptionNotification).receive(on:RunLoop.main)) { _ in game.pause() }
         .onReceive(NotificationCenter.default.publisher(for:AVAudioSession.mediaServicesWereResetNotification).receive(on:RunLoop.main)) { _ in game.pause() }
@@ -228,7 +234,9 @@ struct RhythmPuzzleView: View {
                 Spacer(minLength:24)
                 if !draft.finished {
                     Button {
-                        if let stage, !stage.revealAcknowledged { game.pause(); confirmingReveal=true }
+                        if RevealConfirmation.needed(stageAcknowledged:stage?.revealAcknowledged,daily:daily != nil,dailyAcknowledged:dailyRevealAcknowledged) {
+                            game.pause(); confirmingReveal=true
+                        }
                         else { game.revealAndSkip() }
                     } label: { ScoreRevealIcon().frame(width:32,height:32) }
                         .buttonStyle(.bordered).tint(.orange).disabled(!game.canEdit).accessibilityLabel("정답 보고 넘기기").help("정답 보고 넘기기")
