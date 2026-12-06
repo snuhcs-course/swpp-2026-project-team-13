@@ -7,8 +7,8 @@ permissions:
   actions: read
 jobs:
   inspect:
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
+    runs-on: macos-26-intel
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -17,5 +17,14 @@ jobs:
           run-id: 47592390545
           github-token: ${{ github.token }}
           path: retained
-      - name: Print nested crash reports and assertion output
-        run: python3 scripts/inspect_retained_crash.py retained
+      - name: Read existing xcresult failure details
+        run: |
+          xcrun xcresulttool get test-results test-details --path retained/OnlineContent.xcresult --test-id 'BetaReadinessIntegrationTests/testFixedStagesAndTheirScoresPrepareWithoutNetworkRequests()'
+          xcrun xcresulttool get test-results activities --path retained/OnlineContent.xcresult --test-id 'BetaReadinessIntegrationTests/testFixedStagesAndTheirScoresPrepareWithoutNetworkRequests()' > retained/failed-activities.json
+          python3 -c 'import pathlib; print(pathlib.Path("retained/failed-activities.json").read_text()[:100000])'
+      - name: Export only the already-recorded failure attachments
+        if: always()
+        run: |
+          xcrun xcresulttool export attachments --path retained/OnlineContent.xcresult --only-failures --output-path retained/failures
+          find retained/failures -type f -maxdepth 3
+          python3 scripts/inspect_retained_crash.py retained/failures
