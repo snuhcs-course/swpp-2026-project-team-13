@@ -101,14 +101,23 @@ import AVFoundation
         try player.prepare(main:main,scale:scale,plan:.exam(meter:q.timeSignature,scaleMeasures:scale.measures))
         player.restore(PlaybackCursor(index:2,phase:"segment"))
         player.resume()
+        // The segment's clock starts once its audio does. A loaded CI host took ~190 ms to
+        // get there, so time the 700 ms from the real start, not from the tap.
+        let startDeadline = ProcessInfo.processInfo.systemUptime+5
+        while player.loadedSegmentIndex != 2 && ProcessInfo.processInfo.systemUptime < startDeadline {
+            try await Task.sleep(for:.milliseconds(10))
+        }
+        XCTAssertEqual(player.loadedSegmentIndex,2,"The segment must start sounding")
         try await Task.sleep(for:.milliseconds(700))
         player.pause()
         XCTAssertEqual(player.cursor.index,2); XCTAssertEqual(player.cursor.phase,"segment")
         let first = try XCTUnwrap(player.cursor.segmentOffsetMs)
         XCTAssertGreaterThan(first,400)
         // Resuming continues from the saved point instead of restarting the segment.
+        // 600 ms leaves 450 ms for a slow output start, and still tells the two apart:
+        // a segment restarted from zero reaches at most 450 ms, below first+150.
         player.resume()
-        try await Task.sleep(for:.milliseconds(300))
+        try await Task.sleep(for:.milliseconds(600))
         player.pause()
         XCTAssertGreaterThan(try XCTUnwrap(player.cursor.segmentOffsetMs),first+150)
         XCTAssertEqual(player.sequenceCreationCount,1,"Pause/resume must retain the prepared sequence")

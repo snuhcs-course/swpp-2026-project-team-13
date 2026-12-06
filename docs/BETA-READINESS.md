@@ -91,7 +91,9 @@ three frontend jobs succeed; no simulator or audio checks are optional.
 SDK module caches include the actual toolchain fingerprint, while the Swift
 package cache also includes package, core source and core test hashes. Tests
 still execute on every run. The IPA remains available independently of later
-test results.
+test results. In the full iPad job a failed test is run once more, because a hosted
+simulator's audio server can time out while an output unit starts and abort the
+test that was playing. A test that fails twice still fails the job.
 
 Local verification on 2026-12-01: the 26 applicable stdlib content suites plus
 installed-pack (5 tests, including Windows checkout attributes) and slim-delivery (4 tests) checks passed. The practice

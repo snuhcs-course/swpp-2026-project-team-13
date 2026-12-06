@@ -47,6 +47,10 @@ class FlowTests(TestCase):
     def setUp(self):
         self.client = APIClient()
         self.client.credentials(HTTP_AUTHORIZATION="Bearer " + self.token)
+        self.accept_ai_consent()
+
+    def accept_ai_consent(self):
+        """The signed-in learner allows AI grading; without it a submission answers AI_CONSENT_REQUIRED."""
         from .ai_consent import VERSION
         response = self.client.post("/api/v1/me/ai-consent/", {"version":VERSION,"accepted":True}, format="json")
         self.assertEqual(response.status_code, 200, response.data)
@@ -390,6 +394,8 @@ class FlowTests(TestCase):
         user, _ = get_user_model().objects.get_or_create(username=username)
         token, _ = Token.objects.get_or_create(user=user)
         self.client.credentials(HTTP_AUTHORIZATION="Bearer " + token.key)
+        # Each learner consents for their own account, as setUp does for the first one.
+        self.accept_ai_consent()
 
     def unused_exam_question(self):
         return current_versions("exam").exclude(question_id__in=Attempt.objects.filter(user=self.user).values("question_version__question_id")).order_by("question__order").first().metadata
