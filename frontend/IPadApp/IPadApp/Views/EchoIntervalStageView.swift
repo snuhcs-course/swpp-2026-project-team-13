@@ -5,6 +5,7 @@ struct EchoIntervalStageView: View {
     let stage: DrillStage
     let mastered: () -> Void
     let exit: () -> Void
+    let connection: RhythmConnection?
     @StateObject private var game: EchoIntervalStageModel
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.tutorialScope) private var tutorialScope
@@ -12,8 +13,8 @@ struct EchoIntervalStageView: View {
     @State private var visible = false
     @State private var confirmingExit = false
     @State private var continueAfterHelp = false
-    init(stage: DrillStage, model: EchoIntervalStageModel? = nil, mastered: @escaping () -> Void, exit: @escaping () -> Void) {
-        self.stage=stage; self.mastered=mastered; self.exit=exit
+    init(stage: DrillStage, model: EchoIntervalStageModel? = nil, connection: RhythmConnection? = nil, mastered: @escaping () -> Void, exit: @escaping () -> Void) {
+        self.stage=stage; self.mastered=mastered; self.exit=exit; self.connection=connection
         _game=StateObject(wrappedValue:model ?? EchoIntervalStageModel(stage:EchoIntervalStage.forStair(stage.number) ?? EchoIntervalStage(1)))
     }
     var body: some View {
@@ -43,7 +44,7 @@ struct EchoIntervalStageView: View {
         }
         .background(SolfegeTheme.background.ignoresSafeArea()).tint(SolfegeTheme.violet)
         .preferredColorScheme(.light)
-        .task { visible=true; if !TutorialHistory.hasSeen(.echoDragon, scope: tutorialScope) { openTutorial() } }
+        .task { game.connection=connection; visible=true; if !TutorialHistory.hasSeen(.echoDragon, scope: tutorialScope) { openTutorial() } }
         .onChange(of:game.phase) { _, phase in if phase == .completed { mastered() } }
         .onChange(of:scenePhase) { _, phase in
             if phase != .active { game.suspend() }
@@ -63,7 +64,7 @@ struct EchoIntervalStageView: View {
         .onDisappear { visible=false; game.suspend() }
         .alert("정말 종료하시겠습니까?",isPresented:$confirmingExit) {
             Button("계속하기",role:.cancel) { game.resume() }
-            Button("종료",role:.destructive) { game.suspend(); exit() }
+            Button("종료",role:.destructive) { game.suspend(); game.quit(); exit() }
         } message: { Text("진행 상황이 저장되지 않습니다. 정말 종료하시겠습니까?") }
         .alert("소리를 재생하지 못했어요",isPresented:Binding(get:{game.error != nil},set:{if !$0 {game.error=nil}})) {
             Button("다시 시도") { game.error=nil; game.resume() }

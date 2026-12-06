@@ -17,6 +17,8 @@ def claim_job():
     now = timezone.now()
     # A terminated worker or HTTP child cannot leave the UI polling forever. No automatic paid replay.
     GradingJob.objects.filter(status="processing", lease_expires_at__lt=now).update(status="failed", failure={"code": "RECOGNITION_TIMEOUT", "message": "채점 작업이 중단되었습니다. 같은 답안으로 재시도할 수 있습니다.", "retryable": True}, updated_at=now)
+    if not settings.AI_GRADING_ENABLED:
+        return None  # Kill switch: queued jobs wait, unfailed, until grading is enabled again.
     with transaction.atomic():
         job = GradingJob.objects.select_for_update(skip_locked=True).filter(status="queued").order_by("created_at").first()
         if job is None:

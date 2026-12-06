@@ -187,6 +187,85 @@ DB 복원은 아래처럼 합니다. 기존 데이터를 덮어쓰므로 필요�
 dc exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists' < /srv/team/backups/db-<시각>.dump
 ```
 
+## 경보와 킬 스위치
+
+핵심 경로(API, 채점 worker, AI 채점)만 감시하고, AI 채점만 끌 수 있습니다. 설계 근거는 [TELEMETRY-DESIGN.md](../docs/TELEMETRY-DESIGN.md#8-경보와-킬-스위치)에 있습니다.
+
+### 경보 설정 (처음 한 번)
+
+1. 팀 메신저에서 수신 웹훅을 만들고, 주소를 `backend/.env`의 `ALERT_WEBHOOK_URL=`에 넣습니다. Discord, Slack, Mattermost 주소를 쓸 수 있습니다. 웹훅 주소는 비밀이므로 커밋하지 않습니다.
+2. 서버에서 한 번 직접 실행합니다. 문제가 없으면 아무것도 출력하지 않습니다. 서버에서 공개 주소로 접속이 안 되면 매번 `api_down`이 뜹니다. 이때는 crontab 줄 앞에 `HEALTH_URL=http://localhost/api/health/`를 붙입니다.
+
+   ```bash
+   /srv/team/sori/deploy/monitor.sh
+   ```
+
+3. `crontab -e`에 아래 줄을 추가해 5분마다 실행합니다.
+
+   ```bash
+   */5 * * * * /srv/team/sori/deploy/monitor.sh >> /srv/team/monitor/monitor.log 2>&1
+   ```
+
+경보는 문제가 처음 생길 때, 문제가 계속되면 1시간마다, 해결되면 "복구"로 한 번 갑니다. 문제 목록만 바뀌면 바로 다시 보냅니다. 같은 문제의 숫자(대기 건수 등)만 바뀐 경우에는 다시 보내지 않습니다.
+
+| 경보 키 | 뜻 | 조치 |
+|---|---|---|
+| `api_down` | `/api/health/`가 응답하지 않음 | `dc ps`, `dc logs --tail=100 api`. 배포 직후면 이전 커밋으로 되돌립니다(아래). |
+| `worker_down` | worker 컨테이너가 꺼짐 | `dc up -d worker`, `dc logs --tail=100 worker` |
+| `check_failed` | api 컨테이너에서 점검 명령이 실패함 | api와 db 상태 확인 |
+| `grading_backlog` | 가장 오래된 채점 대기 작업이 5분 넘게 기다림 | worker 로그 확인, `dc restart worker` |
+| `grading_stuck` | 처리 시간이 지난 작업이 남아 있음(worker가 멈춤) | `dc restart worker`. 남은 작업은 재시도할 수 있는 실패로 바뀝니다. |
+| `grading_failures` | 최근 30분 채점의 30% 이상 실패(3건 이상일 때) | 실패 코드 확인. `ENGINE_UNAVAILABLE`, `RECOGNITION_TIMEOUT`이 계속되면 AI 채점을 끕니다. |
+| `ai_grading_paused` | 킬 스위치가 꺼져 있음(잊지 않도록 1시간마다 알림) | 원인이 해결되면 다시 켭니다. |
+
+점검 기준은 `dc exec api python manage.py check_alerts --help`의 옵션으로 바꿀 수 있습니다.
+
+### AI 채점 끄기와 켜기
+
+`backend/.env`에서 `AI_GRADING_ENABLED=false`로 바꾸고 api와 worker를 다시 만듭니다. 켤 때는 `true`로 바꾸고 같은 명령을 실행합니다.
+
+```bash
+cd /srv/team/sori && dc up -d --wait api worker
+```
+
+꺼져 있는 동안:
+
+- 새 Exam, 레벨 테스트, 아직 시작하지 않은 Exam의 시작, 채점 재시도는 "지금은 AI 채점을 잠시 멈췄어요" 안내(409 `EXAM_PAUSED`)로 거절됩니다. 사용자가 시험을 풀기 전에 안내를 받습니다.
+- 이미 풀고 있던 Exam은 제출할 수 있습니다. 답안은 저장되고 채점 작업은 실패하지 않고 대기합니다. 앱은 "AI 채점을 잠시 멈췄어요"를 보여 주고, 다시 켜면 worker가 이어서 채점합니다.
+- Practice(자기채점), 미니게임, Daily Training은 그대로 동작합니다.
+- 언제, 왜 껐는지 팀 메신저에 남깁니다.
+
+앱이 시작하자마자 죽는 문제는 킬 스위치로 막을 수 없습니다. 이전 빌드의 IPA를 다시 설치해야 합니다.
+
+### 서버를 이전 버전으로 되돌리기
+
+배포 직후 문제가 생기면 직전 커밋으로 되돌립니다. 배포하기 전에 `git rev-parse HEAD`를 기록해 둡니다. 마이그레이션이 포함된 배포라면 미리 `deploy/backup.sh`를 실행합니다.
+
+```bash
+cd /srv/team/sori && git checkout <이전 커밋> && dc up -d --build --wait
+```
+
+고친 뒤에는 `git checkout main && git pull && dc up -d --build --wait`로 돌아옵니다.
+
+## 학습 리포트와 채점 검증
+
+[docs/TELEMETRY-DESIGN.md](../docs/TELEMETRY-DESIGN.md) 4.4–4.5의 명령입니다. 결과는 컨테이너의 `/app/.local`, 즉 서버의 `backend/.local/` 아래에 생기고 Git에 들어가지 않습니다.
+
+```bash
+# 팀 계정 아이디를 한 번 적어 둡니다(쉼표로 구분). 관리자·스태프 계정은 자동으로 빠집니다.
+echo 'LEARNING_REPORT_TEAM_USERS=hong,kim' >> backend/.env && dc up -d api
+# 주간 리포트: backend/.local/reports/<시각>/*.csv
+dc exec api python manage.py learning_report --since 2026-12-01
+# 사람 검증용 표본 10건과 답안 이미지: backend/.local/grading-review/<시각>/
+dc exec api python manage.py grading_review sample --count 10 --copy-images
+# review.csv를 채운 뒤 집계
+dc exec api python manage.py grading_review score .local/grading-review/<시각>/review.csv
+```
+
+- CSV에는 사용자 이름과 ID가 없고, 학습자가 3명 미만인 칸은 비어 있습니다.
+- `grading-review` 폴더에는 학습자의 답안 이미지가 있으므로 팀 밖으로 보내지 말고, 검토가 끝나면 지웁니다.
+- 새 마이그레이션 `0015`(`Attempt.client_stats`, `MinigamePlay`)는 "업데이트" 절차에서 api가 시작할 때(`boot.py`) 자동으로 적용됩니다.
+
 ## 관리자 작업
 
 내 컴퓨터에서 터널을 연 뒤 `http://localhost:8000/admin/`에 접속합니다. 관리자 계정은 `dc exec api python manage.py createsuperuser`로 만듭니다. gunicorn은 정적 파일을 제공하지 않아 관리 화면 스타일이 빠질 수 있습니다.

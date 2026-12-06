@@ -89,7 +89,8 @@ private struct PracticeNavigationBar: View {
     let back: () -> Void
     var body: some View {
         ZStack {
-            Text(title).font(.system(size: 22, weight: .bold)).accessibilityAddTraits(.isHeader)
+            Text(title).font(.system(size: 22, weight: .bold)).lineLimit(1).accessibilityAddTraits(.isHeader)
+                .padding(.horizontal, BackNavigationMetrics.titleInset)
             HStack {
                 BackNavigationButton(title: backTitle, identifier: "practice-back", action: back)
                 Spacer()

@@ -2,6 +2,22 @@ import XCTest
 @testable import SolfegeCore
 
 final class PracticeReviewTests: XCTestCase {
+    func testResultAutoplayWaitsForContentAndDoesNotRepeatWhenGradingRefreshes() {
+        var autoplay = ReviewAutoplay()
+        let attempt = UUID()
+        XCTAssertFalse(autoplay.consume(attempt:attempt,ready:false,fromHistory:false,active:true))
+        XCTAssertFalse(autoplay.consume(attempt:attempt,ready:true,fromHistory:false,active:false))
+        XCTAssertTrue(autoplay.consume(attempt:attempt,ready:true,fromHistory:false,active:true))
+        XCTAssertFalse(autoplay.consume(attempt:attempt,ready:true,fromHistory:false,active:true))
+        XCTAssertTrue(autoplay.consume(attempt:UUID(),ready:true,fromHistory:false,active:true))
+    }
+    func testHistoryAndManualInteractionDoNotTriggerDelayedResultAutoplay() {
+        var autoplay = ReviewAutoplay()
+        let attempt = UUID()
+        XCTAssertFalse(autoplay.consume(attempt:attempt,ready:true,fromHistory:true,active:true))
+        autoplay.suppress(attempt:attempt)
+        XCTAssertFalse(autoplay.consume(attempt:attempt,ready:true,fromHistory:false,active:true))
+    }
     private var resources: URL { URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("IPadApp/IPadApp/Resources") }
     private func sheet() throws -> SheetLayout {
         try ContractJSON.decoder().decode([Question].self,from:Data(contentsOf:resources.appendingPathComponent("sheet-revisions-v6.json")))[0].sheetLayout

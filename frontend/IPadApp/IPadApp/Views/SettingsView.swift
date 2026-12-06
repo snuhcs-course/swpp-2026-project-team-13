@@ -98,6 +98,13 @@ struct SettingsView: View {
                         AccountGroup(title:"개발 도구") {
                             TextField("API 기준 주소",text:$address).textInputAutocapitalization(.never).autocorrectionDisabled().textFieldStyle(.roundedBorder).accessibilityIdentifier("api-base-url")
                             Button("연결") { model.server=address; Task { await model.connect() } }.padding(.vertical,12)
+                            if Telemetry.enabled {
+                                Divider()
+                                HStack(spacing:24) {
+                                    Button("3초 멈춤 테스트") { Telemetry.simulateHang(seconds:3) }
+                                    Button("강제 종료 테스트",role:.destructive) { Telemetry.simulateCrash() }
+                                }.font(.subheadline).padding(.vertical,12)
+                            }
                         }
                     }
                     #endif

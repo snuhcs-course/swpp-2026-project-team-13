@@ -1,0 +1,39 @@
+{
+  "client_play_id": "5b1f0c1e-7a52-4c55-9d7e-2f0a6f1c9b01",
+  "game": "memoryRun",
+  "source": "daily",
+  "started_at": "2026-12-01T10:00:00Z",
+  "active_ms": 30000,
+  "catalog_sha256": "e70abfdcb2b3c4c6354c076748acf152d1aa724cd1d415123a19d3ae20e3b209",
+  "excerpt_id": "Hollis-1915_52-02:v1:1:2",
+  "level": "beginner",
+  "mode": "standard",
+  "first": 1,
+  "bars": 2,
+  "quarter_bpm": 80,
+  "expected": [
+    60,
+    62,
+    64,
+    65
+  ],
+  "given_indices": [
+    0
+  ],
+  "actual": [
+    null,
+    62,
+    64,
+    66
+  ],
+  "outcome": "submitted",
+  "listen_starts": 2,
+  "listen_completed": 1,
+  "interruptions": 0,
+  "replay_with_count_in": 1,
+  "replay_direct": 0,
+  "prior_exposures": 0,
+  "prior_pattern_exposures": 0,
+  "input_policy": "guided-first-manual-v3",
+  "retry_of": null
+}

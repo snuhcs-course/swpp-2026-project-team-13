@@ -5,7 +5,8 @@ struct AccountPageHeader: View {
     let back: () -> Void
     var body: some View {
         ZStack {
-            Text(title).font(.system(size:20,weight:.semibold)).accessibilityAddTraits(.isHeader)
+            Text(title).font(.system(size:20,weight:.semibold)).lineLimit(1).accessibilityAddTraits(.isHeader)
+                .padding(.horizontal,BackNavigationMetrics.titleInset)
             HStack {
                 BackNavigationButton(title:"홈",action:back)
                 Spacer()

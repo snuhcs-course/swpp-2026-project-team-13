@@ -26,7 +26,7 @@ final class StubProtocol:URLProtocol {
         var count=0
         StubProtocol.handler={ r in
             count+=1
-            XCTAssertEqual(r.httpBody,body)
+            XCTAssertEqual(try Self.bodyData(r),body)
             XCTAssertEqual(r.value(forHTTPHeaderField:"Idempotency-Key"),key.uuidString.lowercased())
             if count==1 { throw URLError(.secureConnectionFailed) }
             return (200,"application/json",Data("{}".utf8))
@@ -35,6 +35,18 @@ final class StubProtocol:URLProtocol {
         _=try await api.execute(request,limit:128)
         XCTAssertEqual(count,2)
         XCTAssertNil(HTTPExamAPI.retryPolicy(URLError(.secureConnectionFailed),trial:1))
+    }
+    private static func bodyData(_ request: URLRequest) throws -> Data {
+        if let body = request.httpBody { return body }
+        guard let stream = request.httpBodyStream else { return Data() }
+        stream.open(); defer { stream.close() }
+        var data = Data(), buffer = [UInt8](repeating:0,count:4096)
+        while true {
+            let count = stream.read(&buffer,maxLength:4096)
+            if count < 0 { throw stream.streamError ?? URLError(.cannotDecodeRawData) }
+            if count == 0 { return data }
+            data.append(contentsOf:buffer.prefix(count))
+        }
     }
     func testCertificateErrorsAreNotRetriedAndUnkeyedMutationsAreNotReplayed() async throws {
         let wrapped=NSError(domain:NSURLErrorDomain,code:URLError.secureConnectionFailed.rawValue,
@@ -114,7 +126,7 @@ final class StubProtocol:URLProtocol {
         _=try await api.result(attempt);_=try await api.retryGrading(attempt,key:key)
         let mxl=try await api.asset(question.scoreAssets.main.url,authenticated:true,limit:1_048_576)
         XCTAssertEqual(mxl.sha256,question.scoreAssets.main.sha256);XCTAssertEqual(calls.count,12)
-        XCTAssertTrue(calls.contains("GET questions/?page=1&page_size=50"));XCTAssertFalse(calls.contains { $0.hasPrefix("PATCH") })
+        XCTAssertTrue(calls.contains("GET questions/?page=1&page_size=200"));XCTAssertFalse(calls.contains { $0.hasPrefix("PATCH") })
     }
     func testClassicalFilterDoesNotChangePracticePagination() async throws {
         let config=URLSessionConfiguration.ephemeral;config.protocolClasses=[StubProtocol.self]
@@ -135,10 +147,10 @@ final class StubProtocol:URLProtocol {
         _=try await api.classicalQuestions(page:2)
         _=try await api.questions(page:2)
         XCTAssertEqual(paths,[
-            "questions/?page=1&page_size=50",
+            "questions/?page=1&page_size=200",
             "questions/?page=1&page_size=50&collection=classical",
             "questions/?page=2&page_size=50&collection=classical",
-            "questions/?page=2&page_size=50"
+            "questions/?page=2&page_size=200"
         ])
     }
     func testRecommendedQuestionUsesItsOwnRouteAndDecodesAsQuestionDetail() async throws {

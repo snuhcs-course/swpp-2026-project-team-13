@@ -165,11 +165,6 @@ struct SignupView: View {
             let wait = max(0, Int(ceil(model.signupRetryUntil?.timeIntervalSince(context.date) ?? 0)))
             VStack(spacing: 8) {
                 consentList.disabled(model.authenticating).padding(.bottom,4)
-                if let hint = consentHint {
-                    Text(hint).font(.system(size:13)).foregroundStyle(SolfegeTheme.muted)
-                        .frame(maxWidth:.infinity,alignment:.leading).fixedSize(horizontal:false,vertical:true)
-                        .accessibilityIdentifier("signup-consent-hint")
-                }
                 Button(action: submit) {
                     HStack(spacing: 8) {
                         if model.authenticating { ProgressView() }
@@ -193,7 +188,7 @@ struct SignupView: View {
     }
     @ViewBuilder private var consentList: some View {
         if consent.loaded {
-            ConsentChecklist(state:$consent) { item in
+            ConsentChecklist(state:$consent,showsDetails:false) { item in
                 if let url = item.documentUrl { webDocument = ConsentDocument(url:url) }
                 else { document = item.kind == "privacy" ? .privacy : .terms }
             }
@@ -207,16 +202,6 @@ struct SignupView: View {
             HStack(spacing:8) { ProgressView(); Text("동의 항목을 불러오는 중").font(.system(size:13)).foregroundStyle(SolfegeTheme.muted) }
                 .frame(maxWidth:.infinity,minHeight:44,alignment:.leading)
         }
-    }
-    /// Says which required item is still open once everything else is filled in.
-    private var consentHint: String? {
-        guard consent.loaded else { return nil }
-        let missing = consent.missingRequired
-        guard !missing.isEmpty else {
-            return consent.requirements.contains { !$0.required } ? "선택 항목은 동의하지 않아도 가입할 수 있어요. 설정에서 언제든 바꿀 수 있어요." : nil
-        }
-        if missing.count == 1 && missing[0].kind == SignupConsentState.ageKind { return "이번 베타는 만 14세 이상만 참여할 수 있어요." }
-        return "필수 항목에 모두 동의해야 가입할 수 있어요."
     }
     private func advance(from field: Field) {
         if field == .username, SignupRules.usernameIsValid(username) {

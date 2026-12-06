@@ -53,7 +53,7 @@ struct DrillStageSetView: View {
         switch stage.game {
         case .memoryRun: MelodyRunView(connection:connection,stage:context,preparedGame:session.memoryGame)
         case .rhythmPuzzle: RhythmPuzzleView(connection:connection,stage:context,preparedGame:session.rhythmGame)
-        case .echoDragon: EchoIntervalStageView(stage:stage,mastered:mastered,exit:exit)
+        case .echoDragon: EchoIntervalStageView(stage:stage,connection:connection,mastered:mastered,exit:exit)
         }
     }
     private var summary: some View {

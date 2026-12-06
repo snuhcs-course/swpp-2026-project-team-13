@@ -103,9 +103,9 @@ private struct LevelTestHeader: View {
     var body: some View {
         HStack {
             BackNavigationButton(title:"홈",identifier:"level-test-home",action:home)
-                .frame(width:140, alignment:.leading)
+                .frame(minWidth:140, alignment:.leading)
             Spacer()
-            Text(title).font(.system(size:20, weight:.bold)).accessibilityAddTraits(.isHeader)
+            Text(title).font(.system(size:20, weight:.bold)).lineLimit(1).accessibilityAddTraits(.isHeader)
             Spacer()
             Color.clear.frame(width:140, height:1)
         }
@@ -263,6 +263,7 @@ private struct LevelTestScoreCard: View {
                 HStack(spacing:14) {
                     if grading?.status != "failed" { ProgressView().controlSize(.large) }
                     Text(grading?.status == "failed" ? "채점을 완료하지 못했어요" :
+                            grading?.stage == "paused" ? "AI 채점을 잠시 멈췄어요" :
                             grading?.stage == "feedback" ? "피드백을 정리하고 있어요" : "채점 중이에요")
                         .font(.system(size:28, weight:.bold))
                 }.frame(height:112, alignment:.leading)

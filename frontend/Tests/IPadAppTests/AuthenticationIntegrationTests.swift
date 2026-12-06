@@ -351,6 +351,36 @@ final class AuthenticationAppProtocol: URLProtocol {
         XCTAssertEqual(model.screen, .home)
     }
 
+    func testSignInOpensTheAppBeforeThePracticeLibraryArrives() async throws {
+        let fixture = try AuthenticationFixture(); defer { fixture.cleanup() }
+        var pending: AuthenticationAppProtocol?
+        let started = expectation(description: "Practice library requested")
+        fixture.held = { request in
+            guard request.request.url!.path.contains("/questions") else { return false }
+            pending = request; started.fulfill(); return true
+        }
+        let model = fixture.model()
+        let task = Task { await model.login(username: "student01", password: "pw") }
+        await fulfillment(of: [started], timeout: 5)
+        XCTAssertTrue(model.connected); XCTAssertFalse(model.authenticating)
+        XCTAssertEqual(model.screen, .main); XCTAssertTrue(model.questionsLoading); XCTAssertTrue(model.questions.isEmpty)
+        try XCTUnwrap(pending).respond(200, data: Bundled.data("questions", ext: "json"))
+        await task.value
+        XCTAssertNil(model.error); XCTAssertFalse(model.questionsLoading); XCTAssertFalse(model.questions.isEmpty)
+    }
+
+    func testAFailedPracticeLibraryKeepsTheSignedInAccount() async throws {
+        let fixture = try AuthenticationFixture(); defer { fixture.cleanup() }
+        fixture.held = { request in
+            guard request.request.url!.path.contains("/questions") else { return false }
+            request.respond(400, data: fixture.failure("INVALID_PAGE")); return true
+        }
+        let model = fixture.model(); await model.login(username: "student01", password: "pw")
+        XCTAssertTrue(model.connected); XCTAssertEqual(model.profile?.id, fixture.user.id)
+        XCTAssertNotNil(model.error); XCTAssertNil(model.loginMessage); XCTAssertFalse(model.questionsLoading)
+        XCTAssertEqual(try TokenVault.read(server: fixture.base), "shared-token")
+    }
+
     func testTurningDemoOffStaysInSettingsWithoutAStoredLogin() async throws {
         let fixture = try AuthenticationFixture(); defer { fixture.cleanup() }
         try TokenVault.delete(server: fixture.base)

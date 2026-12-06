@@ -124,6 +124,9 @@ AI_MAX_OUTPUT_TOKENS = int(os.getenv("AI_MAX_OUTPUT_TOKENS", "16000"))
 AI_FEEDBACK_RATINGS_ENABLED = os.getenv("AI_FEEDBACK_RATINGS_ENABLED", "true").lower() == "true"
 AI_ENFORCE_CONSENT = os.getenv("AI_ENFORCE_CONSENT", "true").lower() == "true"
 ACCOUNT_ENFORCE_SIGNUP_CONSENT = os.getenv("ACCOUNT_ENFORCE_SIGNUP_CONSENT", "true").lower() == "true"
+
+# Kill switch for AI grading. false stops new exams and holds queued jobs until it is true again.
+AI_GRADING_ENABLED = os.getenv("AI_GRADING_ENABLED", "true").lower() == "true"
 AI_MAX_JOBS_PER_ATTEMPT = int(os.getenv("AI_MAX_JOBS_PER_ATTEMPT", "3"))
 AI_MAX_JOBS_PER_USER_PER_DAY = limit_setting("AI_MAX_JOBS_PER_USER_PER_DAY")
 AI_MAX_JOBS_PER_DAY = limit_setting("AI_MAX_JOBS_PER_DAY")
