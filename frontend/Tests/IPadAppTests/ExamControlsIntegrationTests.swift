@@ -146,6 +146,19 @@ import AVFoundation
         drawing.load(PKDrawing())
         XCTAssertFalse(drawing.canUndo); XCTAssertFalse(drawing.canRedo)
     }
+    func testFingerDrawingIsOffByDefaultAndTheChoiceIsKept() {
+        let defaults = UserDefaults.standard, key = DrawingController.fingerDrawingKey
+        let saved = defaults.object(forKey:key)
+        defer { defaults.set(saved,forKey:key) }
+        defaults.removeObject(forKey:key)
+        let drawing = DrawingController()
+        XCTAssertEqual(drawing.canvas.drawingPolicy,.pencilOnly,"A resting palm must not draw unless asked")
+        drawing.fingerDrawing = true
+        XCTAssertEqual(drawing.canvas.drawingPolicy,.anyInput)
+        XCTAssertEqual(DrawingController().canvas.drawingPolicy,.anyInput,"The next writing screen keeps the choice")
+        drawing.fingerDrawing = false
+        XCTAssertEqual(DrawingController().canvas.drawingPolicy,.pencilOnly)
+    }
     func testDemoRecommendationNeverOffersClassical() async throws {
         let api = try DemoExamAPI(outcome:"completed",storageScope:demoScope)
         var seen = Set<UUID>()

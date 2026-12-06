@@ -276,6 +276,7 @@ private struct AccountLoadError: View {
 struct AISharingConsentView: View {
     @ObservedObject var model: AppModel
     @State private var document: ServiceDocument?
+    @State private var webDocument: ConsentDocument?
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -291,7 +292,10 @@ struct AISharingConsentView: View {
                         consentLine("이용 목적","답안 인식·채점과 짧은 개인 피드백 제공")
                     }.padding(16).frame(maxWidth:.infinity,alignment:.leading).background(SolfegeTheme.soft,in:RoundedRectangle(cornerRadius:16))
                     Text("동의해야 AI 채점을 이용할 수 있어요. Practice와 미니게임은 이 동의 없이 이용할 수 있어요.").font(.system(size:13)).foregroundStyle(SolfegeTheme.muted).lineSpacing(3)
-                    Button("개인정보처리방침") { document = .privacy }.font(.system(size:14,weight:.semibold))
+                    // The current policy (v2) is the published page; the bundled v1 copy is the offline fallback.
+                    Button("개인정보처리방침") {
+                        if let url = try? ServiceInformation.load().privacyUrl { webDocument = ConsentDocument(url:url) } else { document = .privacy }
+                    }.font(.system(size:14,weight:.semibold))
                     if let error=model.aiConsentError { Text(error).font(.system(size:14)).foregroundStyle(SolfegeTheme.danger) }
                 }.padding(24).frame(maxWidth:680).frame(maxWidth:.infinity)
             }
@@ -304,6 +308,7 @@ struct AISharingConsentView: View {
                 }.padding(.horizontal,24).padding(.top,12).padding(.bottom,8).frame(maxWidth:680).frame(maxWidth:.infinity).background(.white)
             }.navigationTitle("AI 채점").navigationBarTitleDisplayMode(.inline)
         }.presentationDetents([.large]).interactiveDismissDisabled(model.acceptingAIConsent).sheet(item:$document) { PolicyInformationView(document:$0) }
+            .sheet(item:$webDocument) { ConsentDocumentView(url:$0.url).ignoresSafeArea() }
     }
     private func consentLine(_ title:String,_ text:String) -> some View {
         HStack(alignment:.top,spacing:12) {

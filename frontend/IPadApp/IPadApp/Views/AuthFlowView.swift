@@ -20,7 +20,7 @@ struct AuthFlowView: View {
                     form(keyboardVisible: keyboardVisible, topInset: wide ? min(96, max(16, proxy.size.height - Self.formHeight)) : 24)
                     Button { model.navigate(.settings) } label: {
                         Image(systemName: "slider.horizontal.3").font(.system(size: 19)).foregroundStyle(SolfegeTheme.muted).frame(width: 64, height: 64).contentShape(Rectangle())
-                    }.buttonStyle(.plain).padding(10).accessibilityLabel("서버 연결 설정").accessibilityIdentifier("server-settings")
+                    }.buttonStyle(.plain).padding(10).accessibilityLabel("설정").accessibilityIdentifier("server-settings")
                 }
                 .padding(.bottom, keyboardOverlap)
                 .background(Color.white.ignoresSafeArea())

@@ -9,7 +9,14 @@ import UniformTypeIdentifiers
     let pencilInteraction = UIPencilInteraction()
     @Published var erasing = false { didSet { updateTool() } }
     @Published var penWidth: CGFloat = 2 { didSet { updateTool() } }
-    @Published var fingerDrawing = false { didSet { canvas.drawingPolicy = fingerDrawing ? .anyInput : .pencilOnly } }
+    static let fingerDrawingKey = "sori.fingerDrawing"
+    // Off by default: with it on, a resting palm draws too. The choice is kept on this iPad.
+    @Published var fingerDrawing = UserDefaults.standard.bool(forKey: DrawingController.fingerDrawingKey) {
+        didSet {
+            canvas.drawingPolicy = fingerDrawing ? .anyInput : .pencilOnly
+            UserDefaults.standard.set(fingerDrawing, forKey: Self.fingerDrawingKey)
+        }
+    }
     @Published var revision = 0
     @Published private(set) var canUndo = false
     @Published private(set) var canRedo = false
@@ -20,7 +27,7 @@ import UniformTypeIdentifiers
     init() {
         canvas.backgroundColor = .clear; canvas.isOpaque = false; canvas.overrideUserInterfaceStyle = .light
         canvas.contentSize = CGSize(width: 1330, height: 846); canvas.isScrollEnabled = false
-        canvas.drawingPolicy = .pencilOnly; canvas.addInteraction(pencilInteraction); updateTool()
+        canvas.drawingPolicy = fingerDrawing ? .anyInput : .pencilOnly; canvas.addInteraction(pencilInteraction); updateTool()
         // The undo manager posts these before its own state settles, so read it on the next main-queue turn.
         let changes: [Notification.Name] = [.NSUndoManagerDidUndoChange, .NSUndoManagerDidRedoChange, .NSUndoManagerDidCloseUndoGroup, .NSUndoManagerCheckpoint]
         undoObservation = Publishers.MergeMany(changes.map { NotificationCenter.default.publisher(for: $0) })
@@ -92,7 +99,7 @@ struct AnswerCanvas: View {
         .aspectRatio(1330.0 / Double(layout?.displayHeight ?? 846), contentMode: .fit)
         .contentShape(Rectangle())
         .background(.white).clipShape(RoundedRectangle(cornerRadius: 16))
-        .accessibilityLabel("8마디 답안 오선, Apple Pencil로 필기하세요")
+        .accessibilityLabel(drawing.fingerDrawing ? "8마디 답안 오선, 손가락이나 Apple Pencil로 필기하세요" : "8마디 답안 오선, Apple Pencil로 필기하세요")
     }
 }
 

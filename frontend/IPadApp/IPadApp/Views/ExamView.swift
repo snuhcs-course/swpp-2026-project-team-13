@@ -64,6 +64,7 @@ struct ExamView: View {
     }
     private var drawingTools: some View {
         WritingToolsRow(erasing: drawing.erasing, penWidth: drawing.penWidth, canUndo: drawing.canUndo, canRedo: drawing.canRedo,
+                        fingerDrawing: drawing.fingerDrawing, toggleFinger: { drawing.fingerDrawing.toggle() },
                         pen: { drawing.erasing = false }, erase: { drawing.erasing = true },
                         chooseWidth: { drawing.penWidth = $0; drawing.erasing = false }, undo: drawing.undo, redo: drawing.redo)
             .disabled(model.isLocked).tutorialTarget(.tools)

@@ -53,6 +53,8 @@ struct WritingToolsRow: View {
     var penWidth: CGFloat = 2
     var canUndo = false
     var canRedo = false
+    var fingerDrawing = false
+    var toggleFinger: () -> Void = {}
     var pen: () -> Void = {}
     var erase: () -> Void = {}
     var chooseWidth: (CGFloat) -> Void = { _ in }
@@ -84,6 +86,9 @@ struct WritingToolsRow: View {
             Button(action: redo) { Image(systemName: "arrow.uturn.forward").frame(width: 36, height: 36) }
                 .disabled(!canRedo).accessibilityLabel("다시 실행")
             Spacer(minLength: 0)
+            // Writing is Pencil-only unless this is on, so a resting palm leaves no marks.
+            tool("손가락으로 쓰기", icon: "hand.draw", selected: fingerDrawing, action: toggleFinger)
+                .accessibilityAddTraits(fingerDrawing ? .isSelected : []).accessibilityIdentifier("finger-drawing")
         }.font(.subheadline).foregroundStyle(SolfegeTheme.ink)
     }
     private var divider: some View {

@@ -88,7 +88,7 @@ extension TutorialKind {
             .init(target: .progress, title: "구간별로 들어요", message: "**스케일**을 들은 뒤,\n표시된 **마디 구간**을 순서대로 들어요."),
             .init(target: .timer, title: "남은 필기 시간을 확인해요", message: "각 구간 사이에는 **20초**의 필기 시간이 주어져요.\n시간이 끝나면 다음 구간으로 넘어가요.\n마지막 1~8마디 재생 후에는 제출 전까지 **2분**이 주어져요."),
             .init(target: .tools, title: "쓰고, 고쳐보세요", message: "**펜**과 **지우개**를 전환하거나,\n**펜 굵기**를 변경할 수 있어요.", footnote: "더블 탭으로도 펜/지우개 전환이 가능해요.\n(Apple Pencil Pro 또는 Apple Pencil 2세대)"),
-            .init(target: .notation, title: "들은 선율을 적어요", message: "**Apple Pencil**로 빈 오선에 악보를 그려요."),
+            .init(target: .notation, title: "들은 선율을 적어요", message: "**Apple Pencil**로 빈 오선에 악보를 그려요.\nPencil이 없다면 **손가락으로 쓰기**를 켜 주세요."),
             .init(target: .progress, title: "Practice와 Exam의 차이",
                   message: "**Practice** 모드에서는 구간을 터치하면\n해당 구간으로 바로 넘어갈 수 있어요.\n**Exam** 모드에서는 구간을 되돌리거나\n진행을 **일시정지할 수 없어요**."),
             .init(target: .next, title: "구간 대기를 건너뛰고 싶다면", message: "일찍 필기를 마쳤다면,\n바로 **다음 구간**으로 넘어갈 수 있어요."),
