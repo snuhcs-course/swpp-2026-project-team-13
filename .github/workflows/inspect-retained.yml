@@ -21,7 +21,7 @@ jobs:
         run: |
           xcrun xcresulttool get log --path retained/OnlineContent.xcresult --type console > retained/console.json || true
           xcrun xcresulttool get log --path retained/OnlineContent.xcresult --type action > retained/action.json || true
-          python3 -c 'import pathlib; print("CONSOLE LOG"); print(pathlib.Path("retained/console.json").read_text()[:250000]); print("ACTION LOG"); print(pathlib.Path("retained/action.json").read_text()[-120000:])'
+          python3 scripts/print_action_failure.py retained/action.json
       - name: Read existing xcresult failure details
         run: |
           xcrun xcresulttool get test-results test-details --path retained/OnlineContent.xcresult --test-id 'BetaReadinessIntegrationTests/testFixedStagesAndTheirScoresPrepareWithoutNetworkRequests()'
