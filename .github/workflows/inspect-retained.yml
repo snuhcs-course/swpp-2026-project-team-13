@@ -1,0 +1,21 @@
+name: Inspect retained simulator diagnostics
+on:
+  push:
+    branches: [diagnostics/online-crash-240]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: solfege-online-content-tests
+          run-id: 47592390545
+          github-token: ${{ github.token }}
+          path: retained
+      - name: Print nested crash reports and assertion output
+        run: python3 scripts/inspect_retained_crash.py retained
