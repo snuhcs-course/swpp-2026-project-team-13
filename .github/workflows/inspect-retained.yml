@@ -17,6 +17,11 @@ jobs:
           run-id: 47592390545
           github-token: ${{ github.token }}
           path: retained
+      - name: Read recorded console and action logs
+        run: |
+          xcrun xcresulttool get log --path retained/OnlineContent.xcresult --type console > retained/console.json
+          xcrun xcresulttool get log --path retained/OnlineContent.xcresult --type action > retained/action.json
+          python3 -c 'import pathlib; print("CONSOLE LOG"); print(pathlib.Path("retained/console.json").read_text()[:250000]); print("ACTION LOG"); print(pathlib.Path("retained/action.json").read_text()[-120000:])'
       - name: Read existing xcresult failure details
         run: |
           xcrun xcresulttool get test-results test-details --path retained/OnlineContent.xcresult --test-id 'BetaReadinessIntegrationTests/testFixedStagesAndTheirScoresPrepareWithoutNetworkRequests()'
